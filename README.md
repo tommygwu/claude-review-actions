@@ -267,6 +267,8 @@ Cancelled attempts supply no coverage.
 
 On interval push attempt 1, `decide` fails when an earlier uncovered commit has waited strictly more than three intervals.
 It excludes the current push and keeps the earliest arrival of each uncovered commit across later merges, so the first merge after a quiet period passes.
+If the filtered history omits the current push, `decide` fetches it by run ID and verifies its run ID, workflow, push event, default branch, commit SHA, and attempt.
+It uses that record only for the creation-time cutoff, not as test coverage. A failed lookup or mismatch fails the action.
 
 ### Failure handling
 

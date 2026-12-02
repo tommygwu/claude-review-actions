@@ -670,6 +670,37 @@ class StoppedTests(unittest.TestCase):
             with self.subTest(records=records):
                 self.assertFalse(Scenario(records).execute(operation="decide"))
 
+    def test_current_push_missing_from_filtered_history_uses_run_by_id(self):
+        scenario = Scenario([run(3, "c", 0, status="in_progress", conclusion=None),
+                             run(2, "b", .1), run(1, "a", 40, tested=True)])
+        scenario.history(1, [scenario.rows[2], scenario.rows[1]])
+        self.assertFalse(scenario.execute(operation="decide", env={"GITHUB_SHA": scenario.rows[3]["head_sha"]}))
+        self.assertIn(ROOT + "/actions/runs/3", [request.full_url for request in scenario.http.calls])
+
+    def test_current_push_lookup_uses_creation_time_as_the_cutoff(self):
+        scenario = Scenario([run(3, "c", 20, started=0), run(2, "b", 13)])
+        scenario.history(1, [scenario.rows[2]])
+        self.assertFalse(scenario.execute(operation="decide", env={"GITHUB_SHA": scenario.rows[3]["head_sha"]}))
+
+    def test_current_push_lookup_rejects_mismatched_identity(self):
+        mismatches = [("id", 4), ("workflow_id", 2), ("event", "pull_request"), ("head_branch", "other"),
+                      ("head_sha", "0" * 40), ("run_attempt", 2), ("run_attempt", True)]
+        for field, mismatch in mismatches:
+            with self.subTest(field=field, mismatch=mismatch):
+                scenario = Scenario([run(3, "c", 0)])
+                scenario.history(1, [])
+                current = scenario.rows[3]
+                scenario.http.add("/actions/runs/3", {**current, field: mismatch})
+                with self.assertRaises(ValueError):
+                    scenario.execute(operation="decide", env={"GITHUB_SHA": current["head_sha"]})
+                self.assertIn(ROOT + "/actions/runs/3", [request.full_url for request in scenario.http.calls])
+
+    def test_current_push_lookup_does_not_cover_an_earlier_overdue_push(self):
+        scenario = Scenario([run(3, "c", 0, tested=True), run(1, "a", 20)], ancestry={"c": ["a"]})
+        scenario.history(1, [scenario.rows[1]])
+        with self.assertRaisesRegex(ValueError, scenario.rows[1]["head_sha"]):
+            scenario.execute(operation="decide", env={"GITHUB_SHA": scenario.rows[3]["head_sha"]})
+
     def test_strict_three_interval_boundary_and_continuous_merges_preserve_oldest_age(self):
         for age, overdue in ((12, False), (12.001, True), (40, True)):
             with self.subTest(age=age):
@@ -728,10 +759,18 @@ class StoppedTests(unittest.TestCase):
                 else:
                     self.assertFalse(scenario.execute(operation="decide"))
 
-    def test_unknown_ambiguous_workflow_or_absent_current_run_fails_closed(self):
-        for scenario in (Scenario(workflows=[(2, "Other")]), Scenario(workflows=[(1, "Tests"), (2, "Tests")]), Scenario()):
+    def test_unknown_or_ambiguous_workflow_fails_closed(self):
+        for scenario in (Scenario(workflows=[(2, "Other")]), Scenario(workflows=[(1, "Tests"), (2, "Tests")])):
             with self.subTest(scenario=scenario), self.assertRaises(ValueError):
                 scenario.execute(operation="decide")
+
+    def test_current_push_missing_from_both_endpoints_fails_closed(self):
+        scenario = Scenario()
+        url = ROOT + "/actions/runs/3"
+        scenario.http.add("/actions/runs/3", HTTPError(url, 404, "Not found", {}, None))
+        with self.assertRaises(cadence.ApiError) as failure:
+            scenario.execute(operation="decide")
+        self.assertEqual(404, failure.exception.code)
 
 
 class ApiContract(unittest.TestCase):

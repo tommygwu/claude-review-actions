@@ -423,6 +423,20 @@ def newest_covered(api, workflow_id, branch, excluded):
         return False
 
 
+def current_push_created(api, current_id, workflow_id, branch, sha, attempt):
+    run = api.run(current_id)
+    expected = {"id": current_id, "workflow_id": workflow_id, "event": "push",
+                "head_branch": branch, "head_sha": sha, "run_attempt": attempt}
+    if not isinstance(run, dict) or any(
+            type(run.get(key)) is not type(value) or run[key] != value
+            for key, value in expected.items()):
+        raise ValueError("GitHub returned a mismatched current push run")
+    created = run.get("created_at")
+    if not isinstance(created, str):
+        raise ValueError("GitHub returned an invalid current push creation time")
+    return timestamp(created)
+
+
 def execute(inputs, env, event, api, now, summary):
     operation = inputs.get("operation", "decide")
     if operation not in ("decide", "check"):
@@ -479,8 +493,11 @@ def execute(inputs, env, event, api, now, summary):
             current_id = int(env["GITHUB_RUN_ID"])
             current = next((row for row in history.runs if row["id"] == current_id), None)
             if current is None:
-                raise ValueError("Current push run is absent from workflow history")
-            arrivals = history.uncovered(current_id, timestamp(current["created_at"]))
+                current_created = current_push_created(api, current_id, workflow_id, branch,
+                                                       env["GITHUB_SHA"], int(env["GITHUB_RUN_ATTEMPT"]))
+            else:
+                current_created = timestamp(current["created_at"])
+            arrivals = history.uncovered(current_id, current_created)
             if arrivals:
                 oldest, arrived = min(arrivals.items(), key=lambda item: item[1])
                 if now - arrived > interval * 3:
