@@ -8,7 +8,7 @@ Each action's `action.yml` owns its inputs and outputs; this guide owns how call
 | [`review`](#review) | Run the reviewer with the shared model, tool permissions, and workflow-skip detection. |
 | [`objective-context`](#objective-context) | Extract acceptance criteria and non-goals from the PR body for the reviewer. |
 | [`verify-claude-review`](#verify-claude-review) | Verify the review comment, classify a silent run, keep its transcript, and emit the failure marker. |
-| [`.github/actions/post-merge-cadence`](#post-merge-cadence) | Decide when post-merge tests run and rerun the newest untested push when due. |
+| [`.github/actions/post-merge-cadence`](#post-merge-cadence) | Decide when pull request and post-merge tests run and rerun the newest untested push when due. |
 | [`.github/actions/ci-run-context`](.github/actions/ci-run-context/action.yml) | Retain allowlisted event identity independently of job census. |
 | [`agents-toolkit-fetch`](#agents-toolkit-fetch) | Resolve this run's agents revision and archive the toolkit files a profile lists. |
 | [`agents-toolkit`](#agents-toolkit) | Unpack the toolkit in a test job and provision its own Node and Python without changing `PATH`. |
@@ -215,7 +215,7 @@ Direct upstream calls do not write this marker, so a successful upstream skip is
 
 ## post-merge-cadence
 
-Use `decide` in `post-merge-config` and gate every push test job on its `run_ci` output.
+Use `decide` in `post-merge-config` and gate every pull request and push test job on its `run_ci` output.
 Use `check` from an hourly workflow to rerun the newest untested default-branch push in `interval` mode.
 Reruns use GitHub's run rerun endpoint, keep event `push`, and start attempt 2 or later.
 The action uses Python's standard library, Git, and GitHub records; it keeps no persistent cadence state.
@@ -241,7 +241,14 @@ The consumer owns the hourly schedule, workflow concurrency, full-scope tests, a
 
 ### Decisions
 
-`decide` outputs `run_ci=true` for every non-push event, including pull requests and manual runs, before it reads post-merge settings.
+`pull_request` decisions read only the event payload, without GitHub API calls or post-merge settings.
+They output `run_ci=true` without a notice if the PR carries the `run-ci-tests` label or its author matches an exact login in `review-exempt-authors` (one per line, empty by default).
+Label names match without regard to case, as they do in Actions expressions.
+Otherwise the decision outputs `false`, emits a notice titled `Heavy gates deferred`, and writes a step summary.
+An unrelated `labeled` event, an `edited` event that does not change the base branch, or a `closed` event always outputs `false` without a notice or summary.
+The host monitor adds `run-ci-tests` after review passes on a task-linked PR. A maintainer can also add it manually.
+
+`decide` outputs `run_ci=true` without a notice for manual runs and other events besides `pull_request` and `push`, before it reads post-merge settings.
 Push decisions validate cadence and any interval hours even when `post-merge-ci` is `false`, then output `false` for a valid disabled configuration.
 Enabled push attempts in `every-merge` and `newest-merge` output `true`.
 In `interval`, push attempt 1 outputs `false` and reports that the commit is not yet tested; attempts 2 and later output `true`.
@@ -250,7 +257,8 @@ Callers must run full scope on push so tests on a later commit cover skipped anc
 
 The caller's concurrency group supplies queuing: use a unique group per run for `every-merge`, a branch group that keeps the caller's rerun-attempt term for `newest-merge`, and the same branch group across all attempts for `interval`.
 Only pull requests should cancel an active run.
-Keep the hourly checker in its own concurrency group with no overlapping checks; cadence does not change pull request or manual test workflow queuing.
+Keep the hourly checker in its own concurrency group with no overlapping checks.
+For PR workflows, subscribe to `labeled` and put unrelated label events in a run-unique concurrency group so they do not cancel live tests.
 
 `check` writes one summary line per workflow, including each no-action reason.
 It does nothing when CI is off, the cadence is not `interval`, there is no push run, a push run is active or queued, or the newest commit is covered.

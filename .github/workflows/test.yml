@@ -2,18 +2,34 @@ name: Test
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review, closed]
+    types: [opened, synchronize, reopened, ready_for_review, closed, labeled]
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}${{ github.event.pull_request.draft && format('-draft-{0}', github.run_id) || '' }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}${{ github.event.pull_request.draft && format('-draft-{0}', github.run_id) || github.event.action == 'labeled' && github.event.label.name != 'run-ci-tests' && format('-label-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 jobs:
-  test:
+  post-merge-config:
+    name: post-merge-config
     if: ${{ !github.event.pull_request.draft && github.event.action != 'closed' }}
+    runs-on: ubuntu-latest
+    outputs:
+      run_ci: ${{ steps.cadence.outputs.run_ci }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/post-merge-cadence
+        id: cadence
+        with:
+          github-token: ${{ github.token }}
+
+  test:
+    needs: post-merge-config
+    if: ${{ needs.post-merge-config.outputs.run_ci == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -53,7 +69,8 @@ jobs:
   # anyone signed in to GitHub can download a public repository's artifacts.
   toolkit-e2e:
     name: Toolkit end to end
-    if: ${{ !github.event.pull_request.draft && github.event.action != 'closed' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]' }}
+    needs: post-merge-config
+    if: ${{ needs.post-merge-config.outputs.run_ci == 'true' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     permissions:
@@ -132,8 +149,8 @@ jobs:
 
   toolkit-census:
     name: Toolkit census
-    needs: [test, toolkit-e2e]
-    if: ${{ !cancelled() && !github.event.pull_request.draft && github.event.action != 'closed' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]' }}
+    needs: [post-merge-config, test, toolkit-e2e]
+    if: ${{ !cancelled() && needs.post-merge-config.outputs.run_ci == 'true' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

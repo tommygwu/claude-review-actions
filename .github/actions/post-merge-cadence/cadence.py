@@ -1,4 +1,4 @@
-"""Derive post-merge test coverage from GitHub run and attempt records."""
+"""Gate pull request tests and derive post-merge test coverage."""
 
 import base64
 import json
@@ -19,6 +19,7 @@ from github_api import READ_ATTEMPTS, SCAN_ATTEMPTS, ApiError, HistoryDrift, que
 
 
 CADENCES = ("every-merge", "newest-merge", "interval")
+RUN_CI_TESTS_LABEL = "run-ci-tests"
 CHECK_STATUSES = {"queued", "in_progress", "completed", "waiting", "requested", "pending"}
 CHECK_CONCLUSIONS = {"action_required", "cancelled", "failure", "neutral", "skipped", "stale",
                      "startup_failure", "success", "timed_out"}
@@ -437,12 +438,35 @@ def current_push_created(api, current_id, workflow_id, branch, sha, attempt):
     return timestamp(created)
 
 
+def decide_pull_request(inputs, event, summary):
+    action = event.get("action")
+    if action == "closed":
+        return False
+    if action == "labeled" and event["label"]["name"].lower() != RUN_CI_TESTS_LABEL:
+        return False
+    if action == "edited" and "ref" not in event.get("changes", {}).get("base", {}):
+        return False
+    pull_request = event["pull_request"]
+    if any(label["name"].lower() == RUN_CI_TESTS_LABEL for label in pull_request["labels"]):
+        return True
+    if pull_request["user"]["login"] in names(inputs.get("review-exempt-authors", "")):
+        return True
+    message = f"Checks are waiting for the `{RUN_CI_TESTS_LABEL}` label."
+    print(f"::notice title=Heavy gates deferred::Checks are waiting for the {RUN_CI_TESTS_LABEL} label.")
+    summary(message)
+    return False
+
+
 def execute(inputs, env, event, api, now, summary):
     operation = inputs.get("operation", "decide")
     if operation not in ("decide", "check"):
         raise ValueError("operation must be decide or check")
-    if operation == "decide" and env["GITHUB_EVENT_NAME"] != "push":
-        return True
+    if operation == "decide":
+        event_name = env["GITHUB_EVENT_NAME"]
+        if event_name == "pull_request":
+            return decide_pull_request(inputs, event, summary)
+        if event_name != "push":
+            return True
     ci = inputs.get("post-merge-ci", "").strip().lower()
     if ci not in ("true", "false"):
         raise ValueError("POST_MERGE_CI must be true or false")
@@ -537,7 +561,8 @@ def execute(inputs, env, event, api, now, summary):
 
 def main():
     inputs = {key: os.environ.get("INPUT_" + key.upper().replace("-", "_"), "")
-              for key in ("operation", "post-merge-ci", "cadence", "interval-hours", "test-workflows", "non-test-jobs")}
+              for key in ("operation", "post-merge-ci", "cadence", "interval-hours", "test-workflows",
+                          "non-test-jobs", "review-exempt-authors")}
     with Path(os.environ["GITHUB_EVENT_PATH"]).open() as stream:
         event = json.load(stream)
     def summary(message):
