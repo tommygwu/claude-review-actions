@@ -1,0 +1,38 @@
+name: Release v1
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-v1
+  cancel-in-progress: false
+
+jobs:
+  release-v1:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Move v1 to the pushed commit
+        run: |
+          set -euo pipefail
+          current="$(git rev-parse 'refs/tags/v1^{commit}')"
+          if ! git merge-base --is-ancestor "$current" "$GITHUB_SHA"; then
+            echo "::error::v1 is at $current, which is not an ancestor of $GITHUB_SHA; v1 stays unchanged."
+            exit 1
+          fi
+          if [[ "$current" == "$GITHUB_SHA" ]]; then
+            echo "v1 is already at $GITHUB_SHA."
+            exit 0
+          fi
+          git tag -f v1 "$GITHUB_SHA"
+          git push --force origin refs/tags/v1
+          echo "Moved v1 from $current to $GITHUB_SHA."
