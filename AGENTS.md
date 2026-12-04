@@ -33,6 +33,5 @@ This repository is public, so no workflow here uploads agents content: anyone si
 The shared repository command owns toolkit selection.
 The plan owns selection, filtering, and pass replay. Setup only creates the pinned Python environment and installs hash-locked test dependencies.
 
-After a compatible change merges, release `v1` from the fetched merge commit: `git fetch origin main`.
-Then list every `tommygwu/claude-review-actions/...@<sha>` pin on each registered consumer's default branch and check each with `git merge-base --is-ancestor <sha> origin/main`; keep that output as release proof.
-Only then run `git tag -f v1 origin/main` and `git push -f origin v1`.
+Merging to `main` releases `v1`: [release.yml](.github/workflows/release.yml) moves the tag to the pushed commit and never moves it backward.
+A breaking change needs a new major tag instead, so judge compatibility against the README during review.
