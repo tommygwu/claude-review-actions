@@ -335,7 +335,7 @@ class Decisions(unittest.TestCase):
                         self.assertTrue(scenario.summaries)
 
     def test_non_push_decisions_ignore_false_unset_empty_and_invalid_post_merge_settings(self):
-        for event in ("pull_request", "workflow_dispatch", "schedule"):
+        for event in ("workflow_dispatch", "schedule"):
             for enabled in ("TrUe", "FaLsE", "", None, "invalid"):
                 for mode, hours in ((None, None), ("", ""), ("unknown", "bad"), ("interval", "0"),
                                     ("every-merge", "bad"), ("newest-merge", None), ("interval", "4")):
@@ -347,6 +347,7 @@ class Decisions(unittest.TestCase):
                             env={"GITHUB_EVENT_NAME": event}))
                         self.assertEqual([], scenario.http.calls)
                         self.assertEqual([], scenario.graph.calls)
+                        self.assertEqual([], scenario.summaries)
 
     def test_invalid_settings_fail_and_unknown_cadence_lists_allowed_values(self):
         for operation, enabled in (("decide", "true"), ("decide", "FALSE"), ("check", "true")):
@@ -1251,6 +1252,97 @@ class HistoryCost(unittest.TestCase):
 
 
 class RunnerContract(unittest.TestCase):
+    def pull_request_decision(self, action, *, labels=(), author="contributor", inputs=None, **event_fields):
+        event = {
+            "action": action,
+            "pull_request": {
+                "labels": [{"name": label} for label in labels],
+                "user": {"login": author},
+            },
+            **event_fields,
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            event_path = root / "event.json"
+            output = root / "output"
+            summary = root / "summary"
+            event_path.write_text(json.dumps(event))
+            environment = {
+                "INPUT_OPERATION": "decide",
+                "GITHUB_EVENT_NAME": "pull_request",
+                "GITHUB_EVENT_PATH": str(event_path),
+                "GITHUB_REPOSITORY": "owner/repo",
+                "GITHUB_WORKFLOW": "Tests",
+                "GITHUB_OUTPUT": str(output),
+                "GITHUB_STEP_SUMMARY": str(summary),
+                **(inputs or {}),
+            }
+            with (
+                patch.dict(os.environ, environment, clear=True),
+                patch.object(cadence, "urlopen", side_effect=AssertionError("unexpected API request")),
+                patch.object(cadence.subprocess, "run", side_effect=AssertionError("unexpected Git operation")),
+                contextlib.redirect_stdout(io.StringIO()) as stdout,
+            ):
+                cadence.main()
+            return output.read_text(), stdout.getvalue(), summary.read_text() if summary.exists() else None
+
+    def test_unlabeled_pull_request_defers_without_github_or_post_merge_settings(self):
+        for inputs in ({}, {"INPUT_POST_MERGE_CI": "invalid", "INPUT_CADENCE": "invalid",
+                            "INPUT_INTERVAL_HOURS": "invalid"}):
+            with self.subTest(inputs=inputs):
+                output, log, summary = self.pull_request_decision("opened", labels=("documentation",), inputs=inputs)
+                self.assertEqual("run_ci=false\n", output)
+                notices = [line for line in log.splitlines() if line.startswith("::notice title=Heavy gates deferred::")]
+                self.assertEqual(1, len(notices))
+                self.assertIn("run-ci-tests", summary or "")
+
+    def test_start_label_admits_label_event_later_push_and_base_change_without_notice(self):
+        for action, labels, fields in (
+            ("labeled", ("documentation", "Run-CI-Tests"), {"label": {"name": "Run-CI-Tests"}}),
+            ("synchronize", ("run-ci-tests",), {}),
+            ("edited", ("run-ci-tests",), {"changes": {"base": {"ref": {"from": "previous-base"}}}}),
+        ):
+            with self.subTest(action=action):
+                output, log, summary = self.pull_request_decision(action, labels=labels, **fields)
+                self.assertEqual("run_ci=true\n", output)
+                self.assertNotIn("::notice", log)
+                self.assertIsNone(summary)
+
+    def test_exemption_matches_the_exact_pr_author_not_the_event_sender(self):
+        inputs = {"INPUT_REVIEW_EXEMPT_AUTHORS": "another-bot[bot]\n  dependabot[bot]  \n"}
+        sender = {"login": "dependabot[bot]"}
+        output, log, summary = self.pull_request_decision(
+            "synchronize", author="dependabot[bot]", sender={"login": "maintainer"}, inputs=inputs,
+        )
+        self.assertEqual("run_ci=true\n", output)
+        self.assertNotIn("::notice", log)
+        self.assertIsNone(summary)
+
+        output, log, summary = self.pull_request_decision(
+            "synchronize", author="dependabot", sender=sender, inputs=inputs,
+        )
+        self.assertEqual("run_ci=false\n", output)
+        self.assertIn("::notice title=Heavy gates deferred::", log)
+        self.assertIn("run-ci-tests", summary or "")
+
+    def test_irrelevant_events_never_start_or_announce_deferral(self):
+        for action, fields in (
+            ("labeled", {"label": {"name": "documentation"}}),
+            ("edited", {"changes": {"title": {"from": "Previous title"}}}),
+            ("edited", {"changes": {"body": {"from": "Previous body"}}}),
+            ("closed", {}),
+        ):
+            for labels, inputs in (
+                ((), {}),
+                (("run-ci-tests",), {}),
+                ((), {"INPUT_REVIEW_EXEMPT_AUTHORS": "contributor"}),
+            ):
+                with self.subTest(action=action, fields=fields, labels=labels, inputs=inputs):
+                    output, log, summary = self.pull_request_decision(action, labels=labels, inputs=inputs, **fields)
+                    self.assertEqual("run_ci=false\n", output)
+                    self.assertNotIn("::notice", log)
+                    self.assertIsNone(summary)
+
     def test_main_reads_action_inputs_and_writes_machine_output_without_state(self):
         for enabled, expected in (("true", "run_ci=true\n"), ("FALSE", "run_ci=false\n")):
             with self.subTest(enabled=enabled), tempfile.TemporaryDirectory() as directory:

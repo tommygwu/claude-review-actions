@@ -1,5 +1,5 @@
 name: Post-merge test cadence
-description: Decide whether to test a push or rerun the newest untested push when due.
+description: Decide whether to test a pull request or push, or rerun the newest untested push when due.
 inputs:
   operation:
     description: decide or check
@@ -14,8 +14,10 @@ inputs:
     description: Exact workflow names, one per line; required for enabled interval checks, which evaluate each independently. Decide uses the current workflow.
   non-test-jobs:
     description: Exact job names to exclude from tested coverage, one per line; post-merge-config is always excluded.
+  review-exempt-authors:
+    description: Exact pull request author logins allowed to run tests without the run-ci-tests label, one per line; defaults to no exemptions.
   github-token:
-    description: github.token with contents and checks read plus actions read for decide, or actions write for check.
+    description: github.token with contents and checks read plus actions read for push history, or actions write for check. Pull request decisions make no API calls.
     required: true
 outputs:
   run_ci:
@@ -35,5 +37,6 @@ runs:
         INPUT_INTERVAL_HOURS: ${{ inputs.interval-hours }}
         INPUT_TEST_WORKFLOWS: ${{ inputs.test-workflows }}
         INPUT_NON_TEST_JOBS: ${{ inputs.non-test-jobs }}
+        INPUT_REVIEW_EXEMPT_AUTHORS: ${{ inputs.review-exempt-authors }}
         INPUT_GITHUB_TOKEN: ${{ inputs.github-token }}
       run: python3 "$CADENCE_ACTION_PATH/cadence.py"
