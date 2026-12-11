@@ -17,7 +17,7 @@ permissions:
 jobs:
   initialize-notion-ci-status:
     name: "Notion: initialize"
-    if: ${{ github.event_name == 'pull_request_target' && !github.event.pull_request.draft && (github.event.action != 'labeled' || startsWith(github.event.label.name, 'notion:')) }}
+    if: ${{ github.event_name == 'pull_request_target' && !github.event.pull_request.draft && (github.event.action != 'labeled' || github.event.label.name == 'task-linked') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     concurrency:
