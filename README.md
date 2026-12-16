@@ -9,7 +9,7 @@ Each action's `action.yml` owns its inputs and outputs; this guide owns how call
 | [`objective-context`](#objective-context) | Extract acceptance criteria and non-goals from the PR body for the reviewer. |
 | [`verify-claude-review`](#verify-claude-review) | Verify the review comment, classify a silent run, keep its transcript, and emit the failure marker. |
 | [`.github/actions/post-merge-cadence`](#post-merge-cadence) | Decide when pull request and post-merge tests run and rerun the newest untested push when due. |
-| [`.github/actions/ci-run-context`](.github/actions/ci-run-context/action.yml) | Retain allowlisted event identity independently of job census. |
+| [`.github/actions/ci-run-context`](#ci-run-context) | Retain allowlisted event identity independently of job census. |
 | [`agents-toolkit-fetch`](#agents-toolkit-fetch) | Resolve this run's agents revision and archive the toolkit files a profile lists. |
 | [`agents-toolkit`](#agents-toolkit) | Unpack the toolkit in a test job and provision its own Node and Python without changing `PATH`. |
 | [`agents-census`](#agents-census) | Record every job of the run attempt and its result, so a skipped or failed job cannot pass silently. |
@@ -218,7 +218,11 @@ Direct upstream calls do not write this marker, so a successful upstream skip is
 Use `decide` in `post-merge-config` and gate every pull request and push test job on its `run_ci` output.
 Use `check` from an hourly workflow to rerun the newest untested default-branch push in `interval` mode.
 Reruns use GitHub's run rerun endpoint, keep event `push`, and start attempt 2 or later.
-The action uses Python's standard library, Git, and GitHub records; it keeps no persistent cadence state.
+The action sets up this repository's pinned Node and uses its standard library, Git, and GitHub records. It keeps no persistent cadence state.
+Cadence, run context, and census require HTTPS access to `nodejs.org` to download the pinned Node to the runner's temporary directory. They leave the calling job's `PATH` intact.
+On Linux, cadence, run-context, and census need `libatomic.so.1` to start Node 25 and later.
+The actions install `libatomic1` if it is absent on a Debian or Ubuntu runner with apt and root (or passwordless sudo).
+On other Linux runners, include the library in the runner image.
 
 ```yaml
 permissions:
@@ -301,6 +305,13 @@ Coverage uses one temporary bare Git repository per invocation, fetching only ve
 Git commit ancestry includes divergent tested tips and stays separate for each workflow, even when object storage is shared.
 The temporary repository is deleted on exit; credentials stay in the process environment, outside URLs, command arguments, and files.
 Git must be installed; a failed fetch or incomplete graph fails the action.
+
+## ci-run-context
+
+This action [sets up this repository's pinned Node](#post-merge-cadence) and uploads the allowlisted event identity as
+`context.json` in `ci-run-context-<attempt>`. It has no inputs. The
+[published schema](.github/actions/ci-run-context/run-context.schema.json) defines the record shape.
+It records pull request and parent-run identity where available; it does not upload the event payload.
 
 ## Agents toolkit
 
@@ -392,7 +403,7 @@ It refuses on a runner that is not GitHub-hosted when that runner can reach a ho
 
 Give the job `contents: read` and `actions: read`, make it need every other job, and run it with `if: ${{ !cancelled() }}`.
 Pass `needs: ${{ toJSON(needs) }}`, because a composite action cannot read the `needs` context.
-The step checks out agents `main` with the read key and `persist-credentials: false` and installs its pinned Python with agents' `mise-python`, which adds that Python to `PATH` for the rest of the job.
+The step checks out agents `main` with the read key and `persist-credentials: false`. It [sets up this repository's pinned Node](#post-merge-cadence) and uses agents' `install-dependencies` to install the census writer's locked dependencies without running package install scripts. It leaves any Python setup, including `UV_PYTHON`, to the calling job.
 
 It reads every page of this attempt's jobs.
 A job whose run or head commit differs from this run, or whose attempt is above this attempt, fails the step.
@@ -412,6 +423,6 @@ A job without a report is recorded from its conclusion. Failure records keep the
 For suite-plan pull requests that omit `tested-base` or skip the report job, the action reads the first parent of the tested GitHub merge commit.
 On pushes, the action uses the pushed commit as the census head and includes a supplied tested base when the report job ran.
 
-Producer-only and pytest or Node census runs drop `tested-base` when the report job was skipped.
+Producer-only and legacy pytest or Node census runs drop `tested-base` when the report job was skipped. If a legacy report is unavailable, the writer records the job from its conclusion.
 With `require-selection: true`, a pull request run whose report job succeeded but passed no `expected-units` value fails; an explicit `[]` is a valid empty selection.
 With `diagnostics-artifact`, the step also uploads the jobs file and census log under that name, even when the census fails. An upload error does not change the census result.

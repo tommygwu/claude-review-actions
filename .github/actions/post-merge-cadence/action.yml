@@ -26,10 +26,18 @@ outputs:
 runs:
   using: composite
   steps:
+    - name: Prepare Node for this action
+      id: node
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+      run: bash "$ACTION_PATH/../../../scripts/prepare-action-node.sh"
+
     - name: Evaluate cadence
       id: cadence
       shell: bash
       env:
+        ACTION_NODE: ${{ steps.node.outputs.node }}
         CADENCE_ACTION_PATH: ${{ github.action_path }}
         INPUT_OPERATION: ${{ inputs.operation }}
         INPUT_POST_MERGE_CI: ${{ inputs.post-merge-ci }}
@@ -39,4 +47,4 @@ runs:
         INPUT_NON_TEST_JOBS: ${{ inputs.non-test-jobs }}
         INPUT_REVIEW_EXEMPT_AUTHORS: ${{ inputs.review-exempt-authors }}
         INPUT_GITHUB_TOKEN: ${{ inputs.github-token }}
-      run: python3 "$CADENCE_ACTION_PATH/cadence.py"
+      run: '"$ACTION_NODE" "$CADENCE_ACTION_PATH/cadence.mjs"'

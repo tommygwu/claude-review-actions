@@ -19,12 +19,8 @@
     }
   ],
   "dependencies": {
-    "required": true,
-    "lockfile": "requirements-schema-tests.txt",
-    "immutable_install": [
-      "node",
-      "scripts/setup-schema-tests.mjs"
-    ]
+    "required": false,
+    "lockfile": null
   },
   "validation": {
     "suite_plan": ".repository-suite-plan.json"
@@ -35,6 +31,7 @@
   },
   "gates": {
     "shared": [
+      ".node-version",
       ".github/notion-ci-status.json",
       ".github/workflows/notion-ci-status.yml",
       ".repository-suite-plan.json",
@@ -65,23 +62,28 @@
         "lane": "fast",
         "inputs": [
           ".github/actions/ci-run-context/**",
-          "scripts/run-python.mjs"
+          "lib/github-api.mjs"
         ]
       },
       "ci-run-context-schema": {
         "lane": "fast",
         "inputs": [
           ".github/actions/ci-run-context/**",
-          "scripts/test_run_context_schema.py",
-          "scripts/run-python.mjs"
+          "lib/github-api.mjs"
         ]
       },
       "post-merge-cadence": {
         "lane": "fast",
         "inputs": [
           ".github/actions/post-merge-cadence/**",
-          "lib/**",
-          "scripts/run-python.mjs"
+          "lib/github-api.mjs"
+        ]
+      },
+      "agents-census": {
+        "lane": "fast",
+        "inputs": [
+          "agents-census/**",
+          "lib/github-api.mjs"
         ]
       },
       "toolkit-actions": {
@@ -89,10 +91,8 @@
         "inputs": [
           "agents-toolkit-fetch/**",
           "agents-toolkit/**",
-          "agents-census/**",
-          "lib/**",
-          "scripts/run-toolkit-tests.py",
-          "scripts/run-python.mjs"
+          "lib/github_api.py",
+          "scripts/run-toolkit-tests.py"
         ]
       }
     }

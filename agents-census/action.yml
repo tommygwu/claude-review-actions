@@ -17,7 +17,7 @@ inputs:
     description: Exact display name of the job that produced the test report; a name no job of this run has fails the census.
     required: true
   report-artifact:
-    description: Test report artifact, or empty for producer-only census. For suite-plan reports, use ci-units-<report-job-slug>-<run-attempt>.
+    description: Optional legacy test report artifact, or a required suite-plan report named ci-units-<report-job-slug>-<run-attempt>. Leave empty for producer-only census.
     default: ''
   expected-units:
     description: JSON array of test units the report job must report; pass the report job's selection output as is.
@@ -56,11 +56,23 @@ runs:
         ssh-key: ${{ inputs.deploy-key }}
         persist-credentials: false
 
-    - name: Install the census writer's Python
-      uses: ./.agents-census/.github/actions/mise-python
-      with:
-        version-file: .agents-census/.python-version
-        working-directory: .agents-census
+    - name: Prepare Node for this action
+      id: node
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+      run: bash "$ACTION_PATH/../scripts/prepare-action-node.sh"
+
+    - name: Install the census writer's Node dependencies
+      shell: bash
+      working-directory: .agents-census
+      env:
+        ACTION_NODE: ${{ steps.node.outputs.node }}
+      run: |
+        node_bin="${ACTION_NODE%/*}"
+        export PATH="$node_bin:$PATH"
+        bash skills/repo-runtime/scripts/ensure-corepack.sh "${node_bin%/bin}"
+        bash skills/repository/action.sh install-dependencies
 
     - name: Prepare the census folders
       shell: bash
@@ -70,6 +82,7 @@ runs:
       id: jobs
       shell: bash
       env:
+        ACTION_NODE: ${{ steps.node.outputs.node }}
         CENSUS_ACTION_PATH: ${{ github.action_path }}
         CENSUS_AGENTS: ${{ github.workspace }}/.agents-census
         CENSUS_DIR: ${{ runner.temp }}/agents-census
@@ -81,7 +94,7 @@ runs:
         INPUT_REPORT_ARTIFACT: ${{ inputs.report-artifact }}
       run: |
         set -o pipefail
-        python3 "$CENSUS_ACTION_PATH/census.py" jobs 2>&1 | tee -a "$CENSUS_DIR/census.log"
+        "$ACTION_NODE" "$CENSUS_ACTION_PATH/census.mjs" jobs 2>&1 | tee -a "$CENSUS_DIR/census.log"
 
     - name: Read censuses from prior attempts
       if: steps.jobs.outputs.prior-census-ids != ''
@@ -114,6 +127,7 @@ runs:
     - name: Write each job census
       shell: bash
       env:
+        ACTION_NODE: ${{ steps.node.outputs.node }}
         CENSUS_ACTION_PATH: ${{ github.action_path }}
         CENSUS_DIR: ${{ runner.temp }}/agents-census
         CENSUS_AGENTS: ${{ github.workspace }}/.agents-census
@@ -127,7 +141,7 @@ runs:
         INPUT_TESTED_BASE: ${{ inputs.tested-base }}
       run: |
         set -o pipefail
-        CENSUS_PYTHON="$UV_PYTHON" "$UV_PYTHON" "$CENSUS_ACTION_PATH/census.py" workflow 2>&1 | tee -a "$CENSUS_DIR/census.log"
+        "$ACTION_NODE" "$CENSUS_ACTION_PATH/census.mjs" workflow 2>&1 | tee -a "$CENSUS_DIR/census.log"
 
     - name: Upload job censuses
       uses: actions/upload-artifact@v7

@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-FOLDERS = ("agents-toolkit-fetch", "agents-toolkit", "agents-census")
+FOLDERS = ("agents-toolkit-fetch", "agents-toolkit")
 
 suite = unittest.TestSuite()
 for folder in FOLDERS:

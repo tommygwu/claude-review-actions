@@ -40,27 +40,25 @@ jobs:
         with:
           node-version-file: .node-version
       - uses: actions/setup-python@v7
-        id: python
         with:
           python-version-file: .python-version
-      - name: Install schema test dependencies
-        env:
-          UV_PYTHON: ${{ steps.python.outputs.python-path }}
-        run: node scripts/setup-schema-tests.mjs
       - name: Run Node tests
         run: bash scripts/run-node-tests.sh
       - name: Run CI context tests
         if: always()
-        run: node scripts/run-python.mjs -B -m unittest discover -s .github/actions/ci-run-context -p 'test_*.py'
+        run: node --test .github/actions/ci-run-context/run-context.test.mjs
       - name: Run CI context schema tests
         if: always()
-        run: node scripts/run-python.mjs -B scripts/test_run_context_schema.py
+        run: node --test .github/actions/ci-run-context/schema.test.mjs
       - name: Run post-merge cadence tests
         if: always()
-        run: node scripts/run-python.mjs -B -m unittest discover -s .github/actions/post-merge-cadence -p 'test_*.py'
+        run: node --test .github/actions/post-merge-cadence/cadence.test.mjs
+      - name: Run census action tests
+        if: always()
+        run: node --test agents-census/census.test.mjs
       - name: Run toolkit action tests
         if: always()
-        run: node scripts/run-python.mjs -B scripts/run-toolkit-tests.py
+        run: python3 -B scripts/run-toolkit-tests.py
       - name: Run toolkit action tests on the runner's Python
         if: always()
         # Fetch runs on the runner's own python3, so the programs must stay compatible with it.
@@ -169,7 +167,10 @@ jobs:
           job-ids: '{"test": "test", "Toolkit end to end": "toolkit-e2e"}'
           report-job: test
           current-job: Toolkit census
-      - name: Round-trip suite-plan evidence through the census writer
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+      - name: Replay both report modes through the agents census writer
         env:
           CENSUS_TEST_AGENTS: ${{ github.workspace }}/.agents-census
-        run: '"$UV_PYTHON" -B -m unittest discover -s agents-census -p test_suite_plan_census.py -v'
+        run: node --test agents-census/writer.test.mjs
