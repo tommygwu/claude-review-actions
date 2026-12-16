@@ -219,7 +219,7 @@ Use `decide` in `post-merge-config` and gate every pull request and push test jo
 Use `check` from an hourly workflow to rerun the newest untested default-branch push in `interval` mode.
 Reruns use GitHub's run rerun endpoint, keep event `push`, and start attempt 2 or later.
 The action sets up this repository's pinned Node and uses its standard library, Git, and GitHub records. It keeps no persistent cadence state.
-Cadence, run context, and census download the pinned Node to the runner's temporary directory and leave the calling job's `PATH` intact.
+Cadence, run context, and census require HTTPS access to `nodejs.org` to download the pinned Node to the runner's temporary directory. They leave the calling job's `PATH` intact.
 On Linux, cadence, run-context, and census need `libatomic.so.1` to start Node 25 and later.
 The actions install `libatomic1` if it is absent on a Debian or Ubuntu runner with apt and root (or passwordless sudo).
 On other Linux runners, include the library in the runner image.
@@ -308,7 +308,7 @@ Git must be installed; a failed fetch or incomplete graph fails the action.
 
 ## ci-run-context
 
-This action sets up this repository's pinned Node and uploads the allowlisted event identity as
+This action [sets up this repository's pinned Node](#post-merge-cadence) and uploads the allowlisted event identity as
 `context.json` in `ci-run-context-<attempt>`. It has no inputs. The
 [published schema](.github/actions/ci-run-context/run-context.schema.json) defines the record shape.
 It records pull request and parent-run identity where available; it does not upload the event payload.
@@ -403,7 +403,7 @@ It refuses on a runner that is not GitHub-hosted when that runner can reach a ho
 
 Give the job `contents: read` and `actions: read`, make it need every other job, and run it with `if: ${{ !cancelled() }}`.
 Pass `needs: ${{ toJSON(needs) }}`, because a composite action cannot read the `needs` context.
-The step checks out agents `main` with the read key and `persist-credentials: false`. It sets up this repository's pinned Node and uses agents' `install-dependencies` to install the census writer's locked dependencies without running package install scripts. It leaves any Python setup, including `UV_PYTHON`, to the calling job.
+The step checks out agents `main` with the read key and `persist-credentials: false`. It [sets up this repository's pinned Node](#post-merge-cadence) and uses agents' `install-dependencies` to install the census writer's locked dependencies without running package install scripts. It leaves any Python setup, including `UV_PYTHON`, to the calling job.
 
 It reads every page of this attempt's jobs.
 A job whose run or head commit differs from this run, or whose attempt is above this attempt, fails the step.
