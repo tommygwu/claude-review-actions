@@ -19,7 +19,7 @@ jobs:
     outputs:
       run_ci: ${{ steps.cadence.outputs.run_ci }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - uses: ./.github/actions/post-merge-cadence
@@ -33,13 +33,13 @@ jobs:
     if: ${{ needs.post-merge-config.outputs.run_ci == 'true' }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version-file: .node-version
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         id: python
         with:
           python-version-file: .python-version
@@ -98,7 +98,7 @@ jobs:
             cache: 'false'
             host-link: ''
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - name: Record the job PATH
@@ -158,7 +158,7 @@ jobs:
       contents: read
       actions: read
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - name: Record this run's jobs
