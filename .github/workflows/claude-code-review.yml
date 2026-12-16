@@ -1,19 +1,14 @@
-# Fleet-standard review pipeline for claude-review-actions:
-#   This workflow posts one review comment per PR round; /pr-fix consumes it,
-#   and pr-monitor's review fast path reads it to set Review-Verified, which
-#   is what adds the run-ci-tests label.
+# Claude review for claude-review-actions pull requests.
 # Output contract: exactly one PR comment with sections
 # `## Critical Issues`, `## Important Issues`, `## Minor Issues`, ending in the
-# run marker below. pr-fix's categorization depends on these exact headers.
+# run marker below. Downstream tooling parses these exact headers.
 #
-# Modeled on the databakes and agents claude-code-review.yml. The review steps
-# consume this repository's own actions at @v1, the released contract every
-# caller uses, so a PR never reviews itself with its own unreleased code while
-# holding the review token.
+# The review steps consume this repository's own actions at @v1, the released
+# contract every caller uses, so a PR never reviews itself with its own
+# unreleased code while holding the review token.
 #
-# THE JOB REDS FOR EXACTLY ONE REASON: the run posted no claude[bot] comment
-# inside this run's window. The shared verify-claude-review step owns that
-# decision; see README.md#best-effort-review-policy.
+# Success and red follow README.md#best-effort-review-policy; the
+# verify-claude-review step applies it.
 
 name: Claude Code Review
 
@@ -131,7 +126,7 @@ jobs:
           # review_file prepares review.md and grants an anchored Edit rule, so
           # the reviewer stages the comment body as a file; inline multiline
           # --body strings trip the shell-safety heuristic and have dropped
-          # markers or posted fragments on sibling repos.
+          # markers or posted fragments.
           # The shared action owns the model and disallows subagent tools.
           review_file: review.md
           allowed_tools: 'Bash(gh pr diff:*),Bash(gh pr view:*),Bash(gh pr comment:*),Bash(git log:*),Bash(git blame:*),Bash(git diff:*),Bash(cat:*),Bash(find:*),Bash(grep:*),Bash(rg:*),Bash(ls:*)'
@@ -147,7 +142,7 @@ jobs:
 
             Your ONLY permitted Bash commands are `gh pr diff`, `gh pr view`, `gh pr comment`, `git log`, `git blame`, `git diff`, `cat`, `find`, `grep`, `rg`, and `ls` (plus Edit on `review.md`). EVERY other command is DENIED and returns a permission error; do not attempt it. You cannot run tests or actions — review statically from the diff and source.
 
-            STEP 1 — Prior review state. Run `gh pr view $PR_NUMBER --repo $REPO --json body,comments`. Read any prior `# Code Review` comments and any /pr-fix summary comments (first line `<!-- pr-fix-summary -->`, with `Accepted` and `Rejected` bullets shaped `<Reviewer> - <Severity> (<identifier>): <outcome or reason>`). Derive every finding from the current diff FIRST, then suppress: do not re-raise a finding whose matching bullet is under `Accepted` and is genuinely fixed in the current code, or under `Rejected` (unless the current diff adds materially new evidence — then prefix with `Re-raising despite prior decline because <reason>`). Match findings by path plus the same underlying defect, never by line number. If no /pr-fix summary exists, review with no suppression. You still review the full current diff every round — fix commits can introduce new bugs.
+            STEP 1 — Prior review state. Run `gh pr view $PR_NUMBER --repo $REPO --json body,comments`. Read any prior `# Code Review` comments and any fix-round summary comments (first line `<!-- pr-fix-summary -->`, with `Accepted` and `Rejected` bullets shaped `<Reviewer> - <Severity> (<identifier>): <outcome or reason>`). Derive every finding from the current diff FIRST, then suppress: do not re-raise a finding whose matching bullet is under `Accepted` and is genuinely fixed in the current code, or under `Rejected` (unless the current diff adds materially new evidence — then prefix with `Re-raising despite prior decline because <reason>`). Match findings by path plus the same underlying defect, never by line number. If no fix-round summary exists, review with no suppression. You still review the full current diff every round — fix commits can introduce new bugs.
 
             STEP 2 — Understand the change. Read the root `AGENTS.md` for maintenance rules and the task-to-files table, and `README.md`, which is the caller contract. Run `gh pr diff $PR_NUMBER --repo $REPO` and `gh pr view $PR_NUMBER --repo $REPO`. Read modified files with `cat` for surrounding context; use `git log`/`git blame` where history clarifies intent.
 
@@ -168,13 +163,13 @@ jobs:
             ${{ steps.objective.outputs.context }}
             </objective-context-json>
 
-            STEP 4 — Review. This repository publishes shared GitHub Actions (composite actions plus Node and Python programs) that every registered repository consumes at `@v1`. Merging to `main` moves `v1` for every caller at once, so a defect here lands fleet-wide. Work these lanes in order:
+            STEP 4 — Review. This repository publishes shared GitHub Actions (composite actions plus Node and Python programs) that callers consume at `@v1`. Merging to `main` moves `v1` for every caller at once, so a defect here reaches every caller. Work these lanes in order:
 
             **1. Caller compatibility.** Judge every change against `README.md` and each `action.yml`. Flag a changed or removed input, output, artifact name, record shape, exit condition, or failure marker that a caller relies on; a new requirement on the caller's runner, network, permissions, or secrets; and any change to what a caller's job sees after the step (for example an action that writes `GITHUB_PATH` or `GITHUB_ENV`). AGENTS.md requires a new major tag for a breaking change. The README and each `action.yml` must change in the same commit as the behavior they describe.
 
             **2. Correctness.** Wrong conditions, off-by-one, unhandled empty, missing, repeated, or oversized inputs, swallowed errors, missing `await`, unanchored regexes, and partial writes left behind when a step fails half way. For ports between languages, compare the new code with the deleted code and name any invariant the old code enforced that the new code drops.
 
-            **3. Workflow and security.** This repository is public: anyone signed in to GitHub can download its artifacts, so flag any workflow that uploads agents content, tokens, or secrets. Flag `pull_request_target` or `workflow_run` jobs that run PR code with secrets, untrusted `${{ }}` expressions interpolated into `run:` scripts instead of passed through `env:`, broadened `permissions:`, `persist-credentials` left on where not needed, and action references that are not pinned to a released tag or SHA. Only the `toolkit-e2e` and `toolkit-census` jobs may hold the agents read key, and only on same-repository pull requests.
+            **3. Workflow and security.** This repository is public: anyone signed in to GitHub can download its artifacts, so flag any workflow that uploads private toolkit content, tokens, or secrets. Flag `pull_request_target` or `workflow_run` jobs that run PR code with secrets, untrusted `${{ }}` expressions interpolated into `run:` scripts instead of passed through `env:`, broadened `permissions:`, `persist-credentials` left on where not needed, and action references that are not pinned to a released tag or SHA. Only the `toolkit-e2e` and `toolkit-census` jobs may hold the toolkit read key, and only on same-repository pull requests.
 
             **4. Runtime constraints.** Toolkit fetch and restore use only the Python standard library and must stay compatible with Python 3.12 because they run on the runner's own `python3`. Node programs must run on the version in `.node-version`. The shared GitHub clients must stay inside the repository API they were given.
 
@@ -183,7 +178,7 @@ jobs:
             **6. Docs.** README or AGENTS.md text that contradicts the code it describes, or that restates the best-effort review policy instead of linking to it.
 
             Severity criteria:
-            - Critical: a change that breaks existing `@v1` callers, leaks a secret or agents content through a public artifact or log, or runs untrusted PR code with secrets.
+            - Critical: a change that breaks existing `@v1` callers, leaks a secret or private toolkit content through a public artifact or log, or runs untrusted PR code with secrets.
             - Important: a real behavior regression, an undocumented caller-visible change, a dropped invariant from a port, or a test change that silently reduces coverage.
             - Minor: localized polish, naming, or clarity with no behavior impact.
 
