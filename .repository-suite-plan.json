@@ -57,7 +57,9 @@
       ],
       "inputs": [
         ".github/actions/ci-run-context",
-        "lib/github-api.mjs"
+        "lib/github-api.mjs",
+        ".node-version",
+        "scripts/prepare-action-node.sh"
       ],
       "dependencies": [],
       "resource": {
@@ -105,7 +107,9 @@
       ],
       "inputs": [
         ".github/actions/post-merge-cadence",
-        "lib/github-api.mjs"
+        "lib/github-api.mjs",
+        ".node-version",
+        "scripts/prepare-action-node.sh"
       ],
       "dependencies": [],
       "resource": {
@@ -129,7 +133,9 @@
       ],
       "inputs": [
         "agents-census",
-        "lib/github-api.mjs"
+        "lib/github-api.mjs",
+        ".node-version",
+        "scripts/prepare-action-node.sh"
       ],
       "dependencies": [],
       "resource": {

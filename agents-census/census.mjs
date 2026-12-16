@@ -217,15 +217,16 @@ export async function workflow(input, api, writer) {
     throw new CensusError(`require-selection must be true or false, not ${JSON.stringify(requireSelection)}`);
   }
   const report = recorded.find(job => job.name === reportJob);
-  if (!report || !recorded.some(job => job.name === currentJob && job.run_attempt === attempt)) {
+  const suitePlan = (env.INPUT_REPORT_ARTIFACT ?? '').startsWith('ci-units-');
+  if ((suitePlan && !report) || !recorded.some(job => job.name === currentJob && job.run_attempt === attempt)) {
     throw new CensusError('required job is missing from the recorded jobs');
   }
   if (requireSelection === 'true' && env.GITHUB_EVENT_NAME === 'pull_request'
-      && !env.INPUT_EXPECTED_UNITS?.trim() && report.conclusion === 'success') {
+      && !env.INPUT_EXPECTED_UNITS?.trim() && report?.conclusion === 'success') {
     throw new CensusError(`successful ${reportJob} has no census selection`);
   }
-  if (env.INPUT_TESTED_BASE?.trim() && report.conclusion !== 'skipped') env.OPENCLAW_CI_TESTED_BASE = env.INPUT_TESTED_BASE.trim();
-  if ((env.INPUT_REPORT_ARTIFACT ?? '').startsWith('ci-units-')) {
+  if (env.INPUT_TESTED_BASE?.trim() && report && report.conclusion !== 'skipped') env.OPENCLAW_CI_TESTED_BASE = env.INPUT_TESTED_BASE.trim();
+  if (suitePlan) {
     if (env.GITHUB_EVENT_NAME === 'pull_request' && !env.OPENCLAW_CI_TESTED_BASE) {
       env.OPENCLAW_CI_TESTED_BASE = await testedMergeBase(env, api);
     }
@@ -234,7 +235,7 @@ export async function workflow(input, api, writer) {
     const units = pending.includes(report) ? suitePlanUnits(reports, report, env.REPORT_DOWNLOAD_OUTCOME) : [];
     writeSuitePlanRecords(pending, report, units, selections, currentJob, env, output, writer.writeCiCensus);
   } else {
-    if (env.INPUT_REPORT_ARTIFACT && report.conclusion === 'success'
+    if (env.INPUT_REPORT_ARTIFACT && report?.conclusion === 'success'
         && !matchingFiles(reports, name => /^(?:pytest|node)-census-.*\.json$/.test(name)).length) {
       throw new CensusError(`successful ${reportJob} has no test report`);
     }

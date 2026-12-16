@@ -56,6 +56,13 @@ runs:
         ssh-key: ${{ inputs.deploy-key }}
         persist-credentials: false
 
+    - name: Prepare Linux for Node
+      if: runner.os == 'Linux'
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+      run: bash "$ACTION_PATH/../scripts/prepare-action-node.sh"
+
     - uses: actions/setup-node@v7
       with:
         node-version-file: ${{ github.action_path }}/../.node-version

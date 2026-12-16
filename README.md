@@ -219,6 +219,9 @@ Use `decide` in `post-merge-config` and gate every pull request and push test jo
 Use `check` from an hourly workflow to rerun the newest untested default-branch push in `interval` mode.
 Reruns use GitHub's run rerun endpoint, keep event `push`, and start attempt 2 or later.
 The action sets up this repository's pinned Node and uses its standard library, Git, and GitHub records. It keeps no persistent cadence state.
+On Linux, cadence, run-context, and census need `libatomic.so.1` to start Node 25 and later.
+The actions install `libatomic1` if it is absent on a Debian or Ubuntu runner with apt and root (or passwordless sudo).
+On other Linux runners, include the library in the runner image.
 
 ```yaml
 permissions:

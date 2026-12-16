@@ -31,6 +31,7 @@
   },
   "gates": {
     "shared": [
+      ".node-version",
       ".github/notion-ci-status.json",
       ".github/workflows/notion-ci-status.yml",
       ".repository-suite-plan.json",
