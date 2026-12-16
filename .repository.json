@@ -8,16 +8,6 @@
       "--version"
     ]
   },
-  "additional_runtimes": [
-    {
-      "kind": "python",
-      "version_source": ".python-version",
-      "probe": [
-        "python3",
-        "--version"
-      ]
-    }
-  ],
   "dependencies": {
     "required": false,
     "lockfile": null
@@ -92,8 +82,8 @@
         "inputs": [
           "agents-toolkit-fetch/**",
           "agents-toolkit/**",
-          "lib/github_api.py",
-          "scripts/run-toolkit-tests.py"
+          "lib/action-runtime.mjs",
+          "lib/github-api.mjs"
         ]
       }
     }

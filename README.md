@@ -224,8 +224,8 @@ Use `decide` in `post-merge-config` and gate every pull request and push test jo
 Use `check` from an hourly workflow to rerun the newest untested default-branch push in `interval` mode.
 Reruns use GitHub's run rerun endpoint, keep event `push`, and start attempt 2 or later.
 The action sets up this repository's pinned Node and uses its standard library, Git, and GitHub records. It keeps no persistent cadence state.
-Cadence, run context, and census require HTTPS access to `nodejs.org` to download the pinned Node to the runner's temporary directory. They leave the calling job's `PATH` intact.
-On Linux, cadence, run-context, and census need `libatomic.so.1` to start Node 25 and later.
+Cadence, run context, census, toolkit fetch, and toolkit restore require HTTPS access to `nodejs.org` to download the pinned Node to the runner's temporary directory. They leave the calling job's `PATH` intact.
+On Linux these actions need `libatomic.so.1` to start Node 25 and later.
 The actions install `libatomic1` if it is absent on a Debian or Ubuntu runner with apt and root (or passwordless sudo).
 On other Linux runners, include the library in the runner image.
 
@@ -364,17 +364,18 @@ jobs:
           report-job: Test
 ```
 
-The programs use only the Python standard library and run on the runner's own `python3` (3.12 or later); fetch runs the agents resolver on the Python agents pins, through `actions/setup-python` without changing `PATH`. On Linux, fetch prepends that interpreter's `lib` directory to `LD_LIBRARY_PATH` only in the resolver subprocess, preserving any inherited library paths and leaving the job environment unchanged.
+Fetch and restore [set up this repository's pinned Node](#post-merge-cadence). Fetch can download a second Node version if the trusted agents probe pins a different one for its resolver.
 Every input reaches a program through `env:`.
 
 ### agents-toolkit-fetch
 
 Give the job `contents: read` and `pull-requests: read`.
-The step checks out a disposable `blob:none` probe of agents, resolves the revision with the agents `companion_source.py agents-revision`, and outputs it as `revision`.
+The step checks out a disposable `blob:none` probe of agents, resolves the revision with the agents `companion-toolkit.mts agents-revision`, and outputs it as `revision`.
 On `pull_request` events it reads the live pull request body, so a `Companion:` line added after the pull request opened takes effect on the next run, including a re-run.
 It then fetches every missing blob of that revision in one request, archives the files `toolkit-paths` lists for `profile` with `git archive`, and appends the candidate-revision stamps that `stamp` writes.
 `default` is the consumer path list; `openclaw` is the whole tree.
-The archive's embedded commit equals `revision`, and its files equal the profile's list plus the stamps; it never holds `.git` or the deploy key.
+Fetch compares the archive's embedded commit with `revision` and reads member names from the archive headers to verify the profile's files and stamps, including names with backslashes or line breaks.
+It rejects archives that hold `.git` or the deploy key.
 Before any later step, and whether it passed or failed, the step deletes the probe, the key file and known-hosts file its checkout persisted, checkout's credential include file, and any other copy of the key in `$RUNNER_TEMP`.
 It uploads artifact `agents-toolkit` (file `agents-toolkit.tar`) with `overwrite: true`, so a re-run replaces it.
 
@@ -391,12 +392,12 @@ It always unpacks at `$RUNNER_TEMP/agents-toolkit`, outside the checkout, and re
 A missing artifact fails with a message that says to re-run all jobs.
 
 It installs mise at the version and checksum in the toolkit's `.github/actions/mise-python/runtime-versions.sh`, at `$RUNNER_TEMP/mise/bin/mise`; a platform that file does not list fails.
-On Linux it runs the toolkit's `ci_node_prepare`; it then runs the toolkit's `repo-runtime provision --ci` and installs the Python series in the toolkit's `.python-version`.
+On Linux it runs the toolkit's `ci_node_prepare`. Mise installs the pinned toolkit Node and the toolkit sets up Corepack. Restore installs the Python series in the toolkit's `.python-version` by default. Set `python: 'false'` in jobs that only need Node.
 It writes `AGENTS_REPO`, `AGENTS_NODE`, `AGENTS_ARCHIVE`, and `REPO_RUNTIME_MISE_BIN` to `GITHUB_ENV` and never writes `GITHUB_PATH`, so the job's own commands keep their own Node.
 Call toolkit commands through `$AGENTS_REPO`; a later `repo-runtime` call finds mise through `REPO_RUNTIME_MISE_BIN`.
 
 The step owns the toolkit runtime cache at `~/.local/share/mise`.
-The key prefix hashes the toolkit's Node, Python, pnpm, and mise pins, plus OS and architecture, so a pin change needs no action change.
+The cache key includes OS, architecture, and a hash of the toolkit's Node, pnpm, and mise pins. The default cache also includes the Python pin. Node-only restores use a separate cache key.
 On GitHub-hosted runners it restores the newest patch in that pin family and reuses an installed Python patch offline.
 It saves only when `save` is `true` on a default-branch push or schedule and the saved key differs, the trust rule agents' `mise-python` uses.
 `cache: false` skips both restore and save.

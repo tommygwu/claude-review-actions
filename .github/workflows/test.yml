@@ -39,9 +39,6 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version-file: .node-version
-      - uses: actions/setup-python@v7
-        with:
-          python-version-file: .python-version
       - name: Run Node tests
         run: bash scripts/run-node-tests.sh
       - name: Run CI context tests
@@ -58,11 +55,7 @@ jobs:
         run: node --test agents-census/census.test.mjs
       - name: Run toolkit action tests
         if: always()
-        run: python3 -B scripts/run-toolkit-tests.py
-      - name: Run toolkit action tests on the runner's Python
-        if: always()
-        # Fetch runs on the runner's own python3, so the programs must stay compatible with it.
-        run: /usr/bin/python3 -B scripts/run-toolkit-tests.py
+        run: node --test agents-toolkit-fetch/fetch.test.mjs agents-toolkit/restore.test.mjs
 
   # The read key is used only on same-repository pull requests, and no job here uploads agents content:
   # anyone signed in to GitHub can download a public repository's artifacts.
@@ -82,18 +75,22 @@ jobs:
           - os: ubuntu-latest
             profile: default
             cache: 'true'
+            python: 'true'
             host-link: ''
           - os: macos-latest
             profile: default
             cache: 'false'
+            python: 'false'
             host-link: ''
           - os: ubuntu-latest
             profile: openclaw
             cache: 'true'
+            python: 'false'
             host-link: packages/openclaw-shared
           - os: ubuntu-24.04-arm
             profile: default
             cache: 'false'
+            python: 'false'
             host-link: ''
     steps:
       - uses: actions/checkout@v7
@@ -112,6 +109,7 @@ jobs:
         uses: ./agents-toolkit
         with:
           cache: ${{ matrix.cache }}
+          python: ${{ matrix.python }}
           host-link: ${{ matrix.host-link }}
       - name: Check the restored toolkit
         env:
@@ -144,7 +142,18 @@ jobs:
           fi
           echo "Restored toolkit checks passed for $PROFILE at $REVISION"
       - name: Call the toolkit runtime from a later step
+        if: matrix.python == 'true'
         run: '"$AGENTS_REPO/skills/repo-runtime/scripts/repo-runtime" check --repo "$AGENTS_REPO"'
+
+      - name: Check Node-only provisioning
+        if: matrix.python == 'false'
+        shell: bash
+        run: |
+          set -euo pipefail
+          MISE_CEILING_PATHS="$(dirname "$RUNNER_TEMP")"
+          export MISE_CEILING_PATHS MISE_OFFLINE=1
+          cd "$RUNNER_TEMP"
+          [[ "$("$REPO_RUNTIME_MISE_BIN" ls --installed python --json)" == "[]" ]]
 
   toolkit-census:
     name: Toolkit census

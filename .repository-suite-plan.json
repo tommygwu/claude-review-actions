@@ -42,9 +42,6 @@
         "environment": [
           "PATH",
           "NODE_OPTIONS",
-          "PYTHONPATH",
-          "PYTHONHOME",
-          "UV_PYTHON",
           "SUITE_PLAN_HEAD_TREE"
         ]
       }
@@ -154,15 +151,18 @@
     {
       "id": "toolkit-actions",
       "command": [
-        "python3",
-        "-B",
-        "scripts/run-toolkit-tests.py"
+        "node",
+        "--test",
+        "agents-toolkit-fetch/fetch.test.mjs",
+        "agents-toolkit/restore.test.mjs"
       ],
       "inputs": [
         "agents-toolkit-fetch",
         "agents-toolkit",
-        "lib/github_api.py",
-        "scripts/run-toolkit-tests.py"
+        "lib/action-runtime.mjs",
+        "lib/github-api.mjs",
+        ".node-version",
+        "scripts/prepare-action-node.sh"
       ],
       "dependencies": [],
       "resource": {
@@ -172,10 +172,7 @@
       "cache": {
         "environment": [
           "PATH",
-          "NODE_OPTIONS",
-          "PYTHONPATH",
-          "PYTHONHOME",
-          "UV_PYTHON"
+          "NODE_OPTIONS"
         ]
       }
     }

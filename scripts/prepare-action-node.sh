@@ -6,7 +6,8 @@ fail() {
   exit 1
 }
 
-read -r pin < "$(dirname -- "${BASH_SOURCE[0]}")/../.node-version"
+pin_file="${1:-$(dirname -- "${BASH_SOURCE[0]}")/../.node-version}"
+read -r pin < "$pin_file"
 pin="${pin#v}"
 [[ "$pin" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "Invalid Node pin in .node-version."
 
