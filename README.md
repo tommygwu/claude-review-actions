@@ -19,7 +19,8 @@ For maintenance and validation, see [AGENTS.md](AGENTS.md).
 
 ## Best-effort review policy
 
-Claude review is best-effort: a `claude[bot]` comment created in the run's window is success; red means no comment was posted.
+Claude review is best-effort: a verified `claude[bot]` comment created in the run's window is success.
+Red means delivery could not be verified; it does not prove no comment was posted.
 `verify-claude-review` owns that check and the job's only red condition.
 Action outcomes and failure classes supply diagnostics; they do not prove delivery.
 
@@ -179,6 +180,7 @@ Owns the whole post-review sequence: verify, classify, keep the transcript, and 
 
 The lookup retries transport errors and HTTP 5xx responses, with up to three attempts per page.
 Other HTTP errors and invalid responses are not retried. The verifier uses comments only after all pages have loaded successfully.
+Runners that require an environment-configured proxy must use a Node version with [environment proxy support for fetch](https://nodejs.org/api/http.html#built-in-proxy-support).
 
 `class` is also empty after an intentional dry run with `expect_comment: "false"`, so empty `class` alone does not prove delivery.
 A dry run verifies nothing and stays green; when `review_outcome` is not `success`, it still uploads the transcript artifact, even if the upload fails.

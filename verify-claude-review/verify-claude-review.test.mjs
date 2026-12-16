@@ -12,9 +12,22 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const START = 1_800_000_000;
 const MARKER = "<!-- claude-review-run:1:1:abc -->";
 const exec = promisify(execFile);
+const SKIP_RETRY_BACKOFF = `--import=data:text/javascript,${encodeURIComponent(`
+  import timers from "node:timers/promises";
+  import { syncBuiltinESMExports } from "node:module";
+  timers.setTimeout = async () => {};
+  syncBuiltinESMExports();
+`)}`;
 
 function comment({ login = "claude[bot]", body = `# Code Review\n${MARKER}`, at = START + 5 } = {}) {
   return { user: { login }, body, created_at: new Date(at * 1000).toISOString() };
+}
+
+function nextCommentsPage(request, comments) {
+  return {
+    headers: { Link: `<http://${request.headers.host}${request.url}&page=2>; rel="next"` },
+    body: JSON.stringify(comments),
+  };
 }
 
 let dir;
@@ -45,7 +58,11 @@ async function classOf({ comments, ...inputs }) {
   const { output } = await runEvaluate(env(inputs), () => ({
     body: typeof comments === "string" ? comments : JSON.stringify(comments),
   }));
-  return new URLSearchParams(output.trimEnd().replaceAll("\n", "&")).get("class");
+  return readOutputs(output).get("class");
+}
+
+function readOutputs(output) {
+  return new URLSearchParams(output.trimEnd().replaceAll("\n", "&"));
 }
 
 function runBlock(stepId) {
@@ -75,8 +92,10 @@ async function runEvaluate(stepEnv, reply = () => ({})) {
   writeFileSync(outputFile, "");
   try {
     const { stdout, stderr } = await exec("bash", ["-c", runBlock("evaluate")], {
+      timeout: 10_000,
       env: {
         ...process.env,
+        NODE_OPTIONS: [process.env.NODE_OPTIONS, SKIP_RETRY_BACKOFF].filter(Boolean).join(" "),
         EXPECT_COMMENT: "true",
         ...stepEnv,
         GITHUB_OUTPUT: outputFile,
@@ -93,6 +112,25 @@ async function runEvaluate(stepEnv, reply = () => ({})) {
   }
 }
 
+function reportFailure(output) {
+  const outputs = readOutputs(output);
+  const failureClass = outputs.get("class");
+  const result = spawnSync("bash", ["-c", runBlock("report")], {
+    env: {
+      ...process.env,
+      FAILURE_CLASS: failureClass,
+      VERIFICATION_UNAVAILABLE: outputs.get("verification_unavailable") ?? "",
+      HEAD_SHA: "abc",
+      ACTION_PATH: HERE,
+    },
+    encoding: "utf8",
+  });
+  assert.equal(result.status, 1, result.stderr);
+  const lines = result.stdout.trimEnd().split("\n");
+  assert.equal(lines.at(-1), `CLAUDE_REVIEW_FAILURE_CLASS=${failureClass}`);
+  return lines.at(-2);
+}
+
 const USAGE_REJECTED = [
   { type: "system", subtype: "init" },
   { type: "rate_limit_event", rate_limit_info: { status: "rejected" } },
@@ -104,7 +142,8 @@ describe("verify-claude-review", () => {
     // nothing, and the old guard skipped the classifier, leaving `unknown`.
     const { output, attempts } = await runEvaluate(env({ reviewOutcome: "success" }));
     assert.equal(output, "class=never-posted\n");
-    assert.equal(attempts.length, 1);
+    assert.deepEqual(attempts.map(({ status }) => status), [200]);
+    assert.match(reportFailure(output), /^::error::.*posted no review comment\b/);
   });
 
   it("classifies a skipped review with no start time instead of labeling it unknown", async () => {
@@ -138,13 +177,26 @@ describe("verify-claude-review", () => {
     assert.match(stdout, /none carries this run's marker/);
   });
 
+  it("reports unavailable verification after the next page fails three times, even with a review on page one", async () => {
+    const { output, attempts } = await runEvaluate(env({ reviewOutcome: "success" }), (request, index) =>
+      index === 0 ? nextCommentsPage(request, [comment()]) : { status: 503 });
+    assert.deepEqual(attempts.map(({ status }) => status), [200, 503, 503, 503]);
+    assert.deepEqual(attempts.slice(1).map(({ path }) => new URLSearchParams(path.split("?")[1]).get("page")), ["2", "2", "2"]);
+    assert.equal(output, "class=unknown\nverification_unavailable=true\n");
+    assert.match(reportFailure(output), /^::error::could not verify\b.*\bevidence is unavailable\b/);
+  });
+
+  it("does not retry an HTTP 404 comment lookup", async () => {
+    const { output, attempts } = await runEvaluate(env({ reviewOutcome: "success" }), () => ({ status: 404 }));
+    assert.deepEqual(attempts.map(({ status }) => status), [404]);
+    assert.equal(output, "class=unknown\nverification_unavailable=true\n");
+  });
+
   it("counts only claude[bot] comments inside the run window, on any page", async () => {
     const forged = [comment({ login: "octocat" }), comment({ at: START - 1 })];
     assert.equal(await classOf({ comments: forged, reviewOutcome: "success" }), "never-posted");
     const { output } = await runEvaluate(env({ reviewOutcome: "failure" }), (request, index) =>
-      index === 0
-        ? { headers: { Link: `<http://${request.headers.host}${request.url}&page=2>; rel="next"` }, body: JSON.stringify(forged) }
-        : { body: JSON.stringify([comment()]) });
+      index === 0 ? nextCommentsPage(request, forged) : { body: JSON.stringify([comment()]) });
     assert.equal(output, "class=\n");
   });
 
@@ -160,16 +212,5 @@ describe("verify-claude-review", () => {
 
   it("fails closed on an unparseable comments payload", async () => {
     assert.equal(await classOf({ comments: "not json", reviewOutcome: "success" }), "unknown");
-  });
-});
-
-describe("report step", () => {
-  it("fails the step and prints the failure marker last", () => {
-    const result = spawnSync("bash", ["-c", runBlock("report")], {
-      env: { ...process.env, FAILURE_CLASS: "never-posted", HEAD_SHA: "abc", ACTION_PATH: HERE },
-      encoding: "utf8",
-    });
-    assert.equal(result.status, 1, result.stderr);
-    assert.equal(result.stdout.trimEnd().split("\n").at(-1), "CLAUDE_REVIEW_FAILURE_CLASS=never-posted");
   });
 });
