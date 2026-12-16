@@ -26,6 +26,11 @@ outputs:
 runs:
   using: composite
   steps:
+    - uses: actions/setup-node@v7
+      with:
+        node-version-file: ${{ github.action_path }}/../../../.node-version
+        package-manager-cache: false
+
     - name: Evaluate cadence
       id: cadence
       shell: bash
@@ -39,4 +44,4 @@ runs:
         INPUT_NON_TEST_JOBS: ${{ inputs.non-test-jobs }}
         INPUT_REVIEW_EXEMPT_AUTHORS: ${{ inputs.review-exempt-authors }}
         INPUT_GITHUB_TOKEN: ${{ inputs.github-token }}
-      run: python3 "$CADENCE_ACTION_PATH/cadence.py"
+      run: node "$CADENCE_ACTION_PATH/cadence.mjs"

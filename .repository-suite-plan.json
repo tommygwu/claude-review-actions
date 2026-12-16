@@ -5,6 +5,7 @@
       "ci-run-context",
       "ci-run-context-schema",
       "post-merge-cadence",
+      "agents-census",
       "toolkit-actions"
     ],
     "full": [
@@ -12,6 +13,7 @@
       "ci-run-context",
       "ci-run-context-schema",
       "post-merge-cadence",
+      "agents-census",
       "toolkit-actions"
     ],
     "optional": {}
@@ -50,19 +52,12 @@
       "id": "ci-run-context",
       "command": [
         "node",
-        "scripts/run-python.mjs",
-        "-B",
-        "-m",
-        "unittest",
-        "discover",
-        "-s",
-        ".github/actions/ci-run-context",
-        "-p",
-        "test_*.py"
+        "--test",
+        ".github/actions/ci-run-context/run-context.test.mjs"
       ],
       "inputs": [
         ".github/actions/ci-run-context",
-        "scripts/run-python.mjs"
+        "lib/github-api.mjs"
       ],
       "dependencies": [],
       "resource": {
@@ -73,9 +68,7 @@
         "environment": [
           "PATH",
           "NODE_OPTIONS",
-          "PYTHONPATH",
-          "PYTHONHOME",
-          "UV_PYTHON"
+          "SUITE_PLAN_HEAD_TREE"
         ]
       }
     },
@@ -83,14 +76,12 @@
       "id": "ci-run-context-schema",
       "command": [
         "node",
-        "scripts/run-python.mjs",
-        "-B",
-        "scripts/test_run_context_schema.py"
+        "--test",
+        ".github/actions/ci-run-context/schema.test.mjs"
       ],
       "inputs": [
         ".github/actions/ci-run-context",
-        "scripts/test_run_context_schema.py",
-        "scripts/run-python.mjs"
+        "lib/github-api.mjs"
       ],
       "dependencies": [],
       "resource": {
@@ -101,9 +92,7 @@
         "environment": [
           "PATH",
           "NODE_OPTIONS",
-          "PYTHONPATH",
-          "PYTHONHOME",
-          "UV_PYTHON"
+          "SUITE_PLAN_HEAD_TREE"
         ]
       }
     },
@@ -111,20 +100,12 @@
       "id": "post-merge-cadence",
       "command": [
         "node",
-        "scripts/run-python.mjs",
-        "-B",
-        "-m",
-        "unittest",
-        "discover",
-        "-s",
-        ".github/actions/post-merge-cadence",
-        "-p",
-        "test_*.py"
+        "--test",
+        ".github/actions/post-merge-cadence/cadence.test.mjs"
       ],
       "inputs": [
         ".github/actions/post-merge-cadence",
-        "lib",
-        "scripts/run-python.mjs"
+        "lib/github-api.mjs"
       ],
       "dependencies": [],
       "resource": {
@@ -135,27 +116,46 @@
         "environment": [
           "PATH",
           "NODE_OPTIONS",
-          "PYTHONPATH",
-          "PYTHONHOME",
-          "UV_PYTHON"
+          "SUITE_PLAN_HEAD_TREE"
+        ]
+      }
+    },
+    {
+      "id": "agents-census",
+      "command": [
+        "node",
+        "--test",
+        "agents-census/census.test.mjs"
+      ],
+      "inputs": [
+        "agents-census",
+        "lib/github-api.mjs"
+      ],
+      "dependencies": [],
+      "resource": {
+        "class": "unit"
+      },
+      "timeout_seconds": 120,
+      "cache": {
+        "environment": [
+          "PATH",
+          "NODE_OPTIONS",
+          "SUITE_PLAN_HEAD_TREE"
         ]
       }
     },
     {
       "id": "toolkit-actions",
       "command": [
-        "node",
-        "scripts/run-python.mjs",
+        "python3",
         "-B",
         "scripts/run-toolkit-tests.py"
       ],
       "inputs": [
         "agents-toolkit-fetch",
         "agents-toolkit",
-        "agents-census",
-        "lib",
-        "scripts/run-toolkit-tests.py",
-        "scripts/run-python.mjs"
+        "lib/github_api.py",
+        "scripts/run-toolkit-tests.py"
       ],
       "dependencies": [],
       "resource": {
