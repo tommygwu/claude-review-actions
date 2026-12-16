@@ -207,12 +207,6 @@ test('suite-plan rejects a tested merge commit for a different PR head', async t
   await assert.rejects(workflow(f.env, client, noWriter), /does not identify the tested base/);
 });
 
-test('legacy success without the requested artifact fails before invoking the writer', async t => {
-  const f = fixture(t, {INPUT_REPORT_ARTIFACT: 'test-report'});
-  f.record([reportJob, currentJob]);
-  await assert.rejects(workflow(f.env, {}, noWriter), /has no test report/);
-});
-
 test('legacy rejects a missing census job and distinguishes absent selection from an explicitly empty one', async t => {
   const f = fixture(t, {INPUT_REQUIRE_SELECTION: 'true'});
   f.record([reportJob]);

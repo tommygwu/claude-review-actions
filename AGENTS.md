@@ -21,7 +21,7 @@ The README's [best-effort review policy](README.md#best-effort-review-policy) is
 Classification supplies diagnostics; `verify-claude-review` owns comment verification.
 
 Use the Node and Python versions in `.node-version` and `.python-version`.
-Cadence, run context, and census set up Node in their composites, so Node need not be on the caller's `PATH`.
+Cadence, run context, and census provision their pinned Node in the runner's temporary directory without changing the caller's `PATH`.
 Toolkit fetch and restore use only the Python standard library, and their programs stay compatible with Python 3.12 because they run on the runner's own `python3`.
 Run `bash "$HOME/.agents/skills/repository/action.sh" run --repo "$PWD" --scope changed` through the shared repository tools.
 Run full validation through the same shared command with `--scope full`.

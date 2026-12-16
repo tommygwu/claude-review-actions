@@ -3,25 +3,21 @@ description: Retain allowlisted event identity independently of job census.
 runs:
   using: composite
   steps:
-    - name: Prepare Linux for Node
-      if: runner.os == 'Linux'
+    - name: Prepare Node for this action
+      id: node
       shell: bash
       env:
         ACTION_PATH: ${{ github.action_path }}
       run: bash "$ACTION_PATH/../../../scripts/prepare-action-node.sh"
 
-    - uses: actions/setup-node@v7
-      with:
-        node-version-file: ${{ github.action_path }}/../../../.node-version
-        package-manager-cache: false
-
     - name: Capture event identity
       shell: bash
       env:
+        ACTION_NODE: ${{ steps.node.outputs.node }}
         CI_CONTEXT_ACTION_PATH: ${{ github.action_path }}
         GITHUB_WORKFLOW_REF: ${{ github.workflow_ref }}
         GITHUB_WORKFLOW_SHA: ${{ github.workflow_sha }}
-      run: node "$CI_CONTEXT_ACTION_PATH/capture.mjs" "$RUNNER_TEMP/ci-run-context-${{ github.run_attempt }}/context.json"
+      run: '"$ACTION_NODE" "$CI_CONTEXT_ACTION_PATH/capture.mjs" "$RUNNER_TEMP/ci-run-context-${{ github.run_attempt }}/context.json"'
     - uses: actions/upload-artifact@v7
       with:
         name: ci-run-context-${{ github.run_attempt }}

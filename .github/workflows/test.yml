@@ -167,6 +167,9 @@ jobs:
           job-ids: '{"test": "test", "Toolkit end to end": "toolkit-e2e"}'
           report-job: test
           current-job: Toolkit census
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
       - name: Replay both report modes through the agents census writer
         env:
           CENSUS_TEST_AGENTS: ${{ github.workspace }}/.agents-census

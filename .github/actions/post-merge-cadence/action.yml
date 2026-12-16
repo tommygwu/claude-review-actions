@@ -26,22 +26,18 @@ outputs:
 runs:
   using: composite
   steps:
-    - name: Prepare Linux for Node
-      if: runner.os == 'Linux'
+    - name: Prepare Node for this action
+      id: node
       shell: bash
       env:
         ACTION_PATH: ${{ github.action_path }}
       run: bash "$ACTION_PATH/../../../scripts/prepare-action-node.sh"
 
-    - uses: actions/setup-node@v7
-      with:
-        node-version-file: ${{ github.action_path }}/../../../.node-version
-        package-manager-cache: false
-
     - name: Evaluate cadence
       id: cadence
       shell: bash
       env:
+        ACTION_NODE: ${{ steps.node.outputs.node }}
         CADENCE_ACTION_PATH: ${{ github.action_path }}
         INPUT_OPERATION: ${{ inputs.operation }}
         INPUT_POST_MERGE_CI: ${{ inputs.post-merge-ci }}
@@ -51,4 +47,4 @@ runs:
         INPUT_NON_TEST_JOBS: ${{ inputs.non-test-jobs }}
         INPUT_REVIEW_EXEMPT_AUTHORS: ${{ inputs.review-exempt-authors }}
         INPUT_GITHUB_TOKEN: ${{ inputs.github-token }}
-      run: node "$CADENCE_ACTION_PATH/cadence.mjs"
+      run: '"$ACTION_NODE" "$CADENCE_ACTION_PATH/cadence.mjs"'

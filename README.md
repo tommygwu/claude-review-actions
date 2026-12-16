@@ -219,6 +219,7 @@ Use `decide` in `post-merge-config` and gate every pull request and push test jo
 Use `check` from an hourly workflow to rerun the newest untested default-branch push in `interval` mode.
 Reruns use GitHub's run rerun endpoint, keep event `push`, and start attempt 2 or later.
 The action sets up this repository's pinned Node and uses its standard library, Git, and GitHub records. It keeps no persistent cadence state.
+Cadence, run context, and census download the pinned Node to the runner's temporary directory and leave the calling job's `PATH` intact.
 On Linux, cadence, run-context, and census need `libatomic.so.1` to start Node 25 and later.
 The actions install `libatomic1` if it is absent on a Debian or Ubuntu runner with apt and root (or passwordless sudo).
 On other Linux runners, include the library in the runner image.
@@ -402,7 +403,7 @@ It refuses on a runner that is not GitHub-hosted when that runner can reach a ho
 
 Give the job `contents: read` and `actions: read`, make it need every other job, and run it with `if: ${{ !cancelled() }}`.
 Pass `needs: ${{ toJSON(needs) }}`, because a composite action cannot read the `needs` context.
-The step checks out agents `main` with the read key and `persist-credentials: false`. It sets up this repository's pinned Node and uses agents' `install-dependencies` to install the census writer's locked dependencies without running package install scripts. It does not install or run Python.
+The step checks out agents `main` with the read key and `persist-credentials: false`. It sets up this repository's pinned Node and uses agents' `install-dependencies` to install the census writer's locked dependencies without running package install scripts. It leaves any Python setup, including `UV_PYTHON`, to the calling job.
 
 It reads every page of this attempt's jobs.
 A job whose run or head commit differs from this run, or whose attempt is above this attempt, fails the step.
@@ -422,6 +423,6 @@ A job without a report is recorded from its conclusion. Failure records keep the
 For suite-plan pull requests that omit `tested-base` or skip the report job, the action reads the first parent of the tested GitHub merge commit.
 On pushes, the action uses the pushed commit as the census head and includes a supplied tested base when the report job ran.
 
-Producer-only and pytest or Node census runs drop `tested-base` when the report job was skipped. A successful report job with a named report artifact must supply a test report.
+Producer-only and legacy pytest or Node census runs drop `tested-base` when the report job was skipped. If a legacy report is unavailable, the writer records the job from its conclusion.
 With `require-selection: true`, a pull request run whose report job succeeded but passed no `expected-units` value fails; an explicit `[]` is a valid empty selection.
 With `diagnostics-artifact`, the step also uploads the jobs file and census log under that name, even when the census fails. An upload error does not change the census result.

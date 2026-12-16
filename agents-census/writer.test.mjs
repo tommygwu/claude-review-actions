@@ -100,6 +100,17 @@ test('legacy CLI keeps failed test evidence and truncates an incomplete selectio
     [`ci-census-${slug}-2.json`, 'ci-census-toolkit-census-2.json']);
 });
 
+test('legacy success without the named artifact records the job conclusion', enabled, async t => {
+  const f = fixture(t, {
+    INPUT_REPORT_ARTIFACT: 'legacy-test-results', INPUT_EXPECTED_UNITS: JSON.stringify([unit.id]),
+  });
+  f.record(job(11, reportJob, 'success'));
+  await workflow(f.env, {}, writer);
+  const written = f.saved(slug);
+  assert.deepEqual(written.units, [{id: 'job', kind: 'producer', status: 'pass', collection_complete: true}]);
+  assert.equal(written.truncated, true);
+});
+
 test('suite-plan keeps failed file evidence, explicit selection skips, and PR provenance', enabled, async t => {
   const f = fixture(t, {INPUT_EXPECTED_UNITS: JSON.stringify([unit.id, skipped.id])});
   f.record(job(11, reportJob, 'failure'), job(13, 'Interrupted sibling', 'action_required'));

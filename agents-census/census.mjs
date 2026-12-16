@@ -3,7 +3,7 @@ import {join, resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {isDeepStrictEqual} from 'node:util';
 import {GitHub, isObject, positiveId} from '../lib/github-api.mjs';
-import {CensusError, jsonFile, matchingFiles, priorCensus, reportSlug, suitePlanUnits, writeSuitePlanRecords} from './suite-plan.mjs';
+import {CensusError, jsonFile, priorCensus, reportSlug, suitePlanUnits, writeSuitePlanRecords} from './suite-plan.mjs';
 
 class Client extends GitHub {
   label = 'agents-census';
@@ -235,10 +235,6 @@ export async function workflow(input, api, writer) {
     const units = pending.includes(report) ? suitePlanUnits(reports, report, env.REPORT_DOWNLOAD_OUTCOME) : [];
     writeSuitePlanRecords(pending, report, units, selections, currentJob, env, output, writer.writeCiCensus);
   } else {
-    if (env.INPUT_REPORT_ARTIFACT && report?.conclusion === 'success'
-        && !matchingFiles(reports, name => /^(?:pytest|node)-census-.*\.json$/.test(name)).length) {
-      throw new CensusError(`successful ${reportJob} has no test report`);
-    }
     const code = writer.main(['workflow', '--jobs-file', jobsPath, '--report-dir', reports, '--report-job', reportJob,
       '--current-job', currentJob, '--output-dir', output, ...selections.flatMap(unit => ['--expected-unit', unit])], env);
     if (code !== 0) throw new CensusError(`ci-census workflow exited ${code}`);

@@ -100,6 +100,17 @@ function apply(api, {inputs, env, current, summary = [], time = now} = {}) {
   }, {repository: {default_branch: 'main'}}, api, time, message => summary.push(message));
 }
 
+test('non-interval pushes follow the CI switch without reading GitHub history', async () => {
+  const api = new ScriptedGitHub();
+  for (const cadence of ['every-merge', 'newest-merge']) {
+    for (const [setting, expected] of [['TrUe', true], ['FaLsE', false]]) {
+      const inputs = {operation: 'decide', cadence, 'post-merge-ci': setting};
+      assert.equal(await apply(api, {inputs}), expected, `${cadence} with ${setting}`);
+    }
+  }
+  assert.deepEqual(api.requests, []);
+});
+
 test('recorded pending and queued push history waits without checking jobs or requesting a rerun', async () => {
   const rows = recorded.runs.workflow_runs.map(row => ({event: 'push', head_branch: 'main', ...row}));
   const api = scenario(rows, rows[0].workflow_id);
