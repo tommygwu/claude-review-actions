@@ -59,7 +59,6 @@ runs:
       shell: bash
       env:
         GH_TOKEN: ${{ inputs.github_token }}
-        NODE_USE_ENV_PROXY: "1"
         REPO: ${{ github.repository }}
         PR_NUMBER: ${{ inputs.pr_number }}
         RUN_MARKER: ${{ inputs.run_marker }}

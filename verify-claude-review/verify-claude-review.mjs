@@ -1,14 +1,52 @@
 #!/usr/bin/env node
 
+import { execFile } from "node:child_process";
 import { appendFileSync, readFileSync } from "node:fs";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
+import { promisify } from "node:util";
 
 import { classifyExecution, getErrorDetails } from "../classify-claude-review/classify-claude-review-execution.mjs";
-import { GitHub, isObject } from "../lib/github-api.mjs";
+import { ApiError, GitHub, isObject } from "../lib/github-api.mjs";
 
 const REVIEWER_LOGIN = "claude[bot]";
 const EXECUTION_HEAD_BYTES = 800;
+const exec = promisify(execFile);
+const TRANSIENT_READ_ERROR = /(?:\b(?:EOF|connection reset by peer|connection refused|i\/o timeout|TLS handshake timeout|temporary failure in name resolution))$/i;
+
+class ReviewGitHub extends GitHub {
+  label = "verify-claude-review";
+
+  constructor(env) {
+    super(env.GITHUB_API_URL ?? "https://api.github.com", env.REPO, env.GH_TOKEN);
+    this.hostname = new URL(env.GITHUB_SERVER_URL ?? "https://github.com").hostname;
+    this.env = { ...env, GH_ENTERPRISE_TOKEN: env.GH_TOKEN, GH_PROMPT_DISABLED: "1", GH_FORCE_TTY: "", NO_COLOR: "1" };
+  }
+
+  async transport(url, { headers }, timeout) {
+    const args = ["api", "--hostname", this.hostname, "--method", "GET", "--include", "--header", `Accept: ${headers.Accept}`, url];
+    let stdout;
+    let failure;
+    try {
+      ({ stdout } = await exec("gh", args, { env: this.env, timeout, maxBuffer: 64 * 1024 * 1024 }));
+    } catch (error) {
+      stdout = error.stdout ?? "";
+      failure = error;
+    }
+    const status = Number(stdout.match(/^HTTP\/\S+ (\d{3})\b/)?.[1]);
+    if (status >= 300) throw new ApiError(status, "GET", new URL(url).pathname);
+    if (failure) {
+      if (failure.killed || (failure.code === 1 && TRANSIENT_READ_ERROR.test(failure.stderr?.trimEnd()))) {
+        throw new TypeError("GitHub CLI request was interrupted");
+      }
+      throw new Error("GitHub CLI could not read the response");
+    }
+    const responseHeaders = stdout.match(/^[\s\S]*?\r?\n\r?\n/)?.[0];
+    if (!status || !responseHeaders) throw new Error("GitHub CLI returned invalid response headers");
+    const links = Array.from(responseHeaders.matchAll(/^link:[ \t]*([^\r\n]*)/gim), (line) => line[1]).join(", ");
+    return [stdout.slice(responseHeaders.length), links];
+  }
+}
 
 export const CLASS_ANNOTATIONS = Object.freeze({
   "never-posted":
@@ -126,8 +164,7 @@ export async function verify({ env, log = (line) => process.stdout.write(`${line
   let counts;
   try {
     if (!/^\d+$/.test(env.PR_NUMBER ?? "")) throw new Error("invalid pull request number");
-    const api = new GitHub(env.GITHUB_API_URL ?? "https://api.github.com", env.REPO, env.GH_TOKEN);
-    api.label = "verify-claude-review";
+    const api = new ReviewGitHub(env);
     const comments = await api.list(`/issues/${env.PR_NUMBER}/comments`);
     counts = countReviewComments(comments, {
       marker: env.RUN_MARKER ?? "",

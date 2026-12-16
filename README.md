@@ -180,7 +180,7 @@ Owns the whole post-review sequence: verify, classify, keep the transcript, and 
 
 The lookup retries transport errors and HTTP 5xx responses, with up to three attempts per page.
 Other HTTP errors and invalid responses are not retried. The verifier uses comments only after all pages have loaded successfully.
-Runners that require an environment-configured proxy must use a Node version with [environment proxy support for fetch](https://nodejs.org/api/http.html#built-in-proxy-support).
+The verifier uses GitHub CLI for requests, including the runner's configured proxy.
 
 `class` is also empty after an intentional dry run with `expect_comment: "false"`, so empty `class` alone does not prove delivery.
 A dry run verifies nothing and stays green; when `review_outcome` is not `success`, it still uploads the transcript artifact, even if the upload fails.

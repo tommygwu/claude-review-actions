@@ -11,6 +11,7 @@ import { promisify } from "node:util";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const START = 1_800_000_000;
 const MARKER = "<!-- claude-review-run:1:1:abc -->";
+const API_URL = "http://github-api.invalid";
 const exec = promisify(execFile);
 const SKIP_RETRY_BACKOFF = `--import=data:text/javascript,${encodeURIComponent(`
   import timers from "node:timers/promises";
@@ -23,9 +24,9 @@ function comment({ login = "claude[bot]", body = `# Code Review\n${MARKER}`, at 
   return { user: { login }, body, created_at: new Date(at * 1000).toISOString() };
 }
 
-function nextCommentsPage(request, comments) {
+function nextCommentsPage(url, comments, pathname = url.pathname) {
   return {
-    headers: { Link: `<http://${request.headers.host}${request.url}&page=2>; rel="next"` },
+    headers: { Link: `<${url.origin}${pathname}${url.search}&page=2>; rel="next"` },
     body: JSON.stringify(comments),
   };
 }
@@ -83,9 +84,14 @@ function runBlock(stepId) {
 async function runEvaluate(stepEnv, reply = () => ({})) {
   const attempts = [];
   const server = createServer((request, response) => {
-    const { status = 200, headers = {}, body = "[]" } = reply(request, attempts.length);
-    attempts.push({ path: request.url, status });
-    response.writeHead(status, headers).end(body);
+    const url = new URL(request.url);
+    const { status = 200, headers = {}, body = "[]", disconnect = false } = reply(url, attempts.length);
+    attempts.push({ path: url.pathname + url.search, status, authorization: request.headers.authorization });
+    if (disconnect) {
+      request.socket.destroy();
+      return;
+    }
+    response.writeHead(status, { "Content-Type": "application/json", ...headers }).end(body);
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const outputFile = path.join(dir, "github-output");
@@ -103,7 +109,12 @@ async function runEvaluate(stepEnv, reply = () => ({})) {
         REPO: "acme/app",
         PR_NUMBER: "1",
         GH_TOKEN: "test-token",
-        GITHUB_API_URL: `http://127.0.0.1:${server.address().port}`,
+        GITHUB_API_URL: API_URL,
+        GITHUB_SERVER_URL: API_URL,
+        HTTP_PROXY: `http://127.0.0.1:${server.address().port}`,
+        NO_PROXY: "",
+        no_proxy: "",
+        NODE_USE_ENV_PROXY: "0",
       },
     });
     return { output: readFileSync(outputFile, "utf8"), stdout, stderr, attempts };
@@ -177,6 +188,15 @@ describe("verify-claude-review", () => {
     assert.match(stdout, /none carries this run's marker/);
   });
 
+  it("retries an interrupted GitHub CLI request through the runner's proxy", async () => {
+    const { output, attempts, stderr } = await runEvaluate(env({ reviewOutcome: "success" }), (_url, index) =>
+      index === 0 ? { disconnect: true } : { body: JSON.stringify([comment()]) });
+    assert.equal(attempts.length, 2);
+    assert.match(attempts[1].authorization, /^(?:token|bearer) test-token$/i);
+    assert.match(stderr, /rereading .* after TypeError/);
+    assert.equal(output, "class=\n");
+  });
+
   it("reports unavailable verification after the next page fails three times, even with a review on page one", async () => {
     const { output, attempts } = await runEvaluate(env({ reviewOutcome: "success" }), (request, index) =>
       index === 0 ? nextCommentsPage(request, [comment()]) : { status: 503 });
@@ -200,6 +220,35 @@ describe("verify-claude-review", () => {
     assert.equal(output, "class=\n");
   });
 
+  it("follows a numeric next-page link after confirming the repository ID", async () => {
+    const { output, attempts } = await runEvaluate(env({ reviewOutcome: "success" }), (url, index) => {
+      if (index === 0) return nextCommentsPage(url, [], "/repositories/42/issues/1/comments");
+      if (index === 1) return { body: JSON.stringify({ id: 42 }) };
+      return { body: JSON.stringify([comment()]) };
+    });
+    assert.deepEqual(attempts.map(({ path }) => path), [
+      "/repos/acme/app/issues/1/comments?per_page=100",
+      "/repos/acme/app",
+      "/repositories/42/issues/1/comments?per_page=100&page=2",
+    ]);
+    assert.equal(output, "class=\n");
+  });
+
+  for (const [name, link, requests] of [
+    ["another repository", `<${API_URL}/repositories/43/issues/1/comments?page=2>; rel="next"`, 2],
+    ["another issue", `<${API_URL}/repositories/42/issues/2/comments?page=2>; rel="next"`, 1],
+    ["a malformed header", `not a link; rel="next"`, 1],
+    ["multiple next links", `<${API_URL}/repos/acme/app/issues/1/comments?page=2>; rel="next", <${API_URL}/repos/acme/app/issues/1/comments?page=3>; rel="next"`, 1],
+  ]) {
+    it(`rejects ${name} even when page one contains a review`, async () => {
+      const { output, attempts } = await runEvaluate(env({ reviewOutcome: "success" }), (_url, index) =>
+        index === 0 ? { headers: { Link: link }, body: JSON.stringify([comment()]) } : { body: JSON.stringify({ id: 42 }) });
+      assert.equal(attempts.length, requests);
+      if (requests === 2) assert.equal(attempts[1].path, "/repos/acme/app");
+      assert.equal(output, "class=unknown\nverification_unavailable=true\n");
+    });
+  }
+
   it("keeps the transcript of a failed dry-run review and stays green", async () => {
     // ampedrevenue/hcos (task 408557c1): a dry run renders instead of posting,
     // so a failed render left no transcript once hcos dropped its own upload.
@@ -211,6 +260,8 @@ describe("verify-claude-review", () => {
   });
 
   it("fails closed on an unparseable comments payload", async () => {
-    assert.equal(await classOf({ comments: "not json", reviewOutcome: "success" }), "unknown");
+    const { output, attempts } = await runEvaluate(env({ reviewOutcome: "success" }), () => ({ body: "not json" }));
+    assert.equal(attempts.length, 1);
+    assert.equal(output, "class=unknown\nverification_unavailable=true\n");
   });
 });
