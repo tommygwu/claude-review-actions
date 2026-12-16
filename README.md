@@ -19,7 +19,8 @@ For maintenance and validation, see [AGENTS.md](AGENTS.md).
 
 ## Best-effort review policy
 
-Claude review is best-effort: a `claude[bot]` comment created in the run's window is success; red means no comment was posted.
+Claude review is best-effort: a verified `claude[bot]` comment created in the run's window is success.
+Red means delivery could not be verified; it does not prove no comment was posted.
 `verify-claude-review` owns that check and the job's only red condition.
 Action outcomes and failure classes supply diagnostics; they do not prove delivery.
 
@@ -175,7 +176,11 @@ Owns the whole post-review sequence: verify, classify, keep the transcript, and 
 | No comment, any other outcome | the [classifier](#failure-classes) class | red |
 | `start_ts` not an integer, `review_outcome=success` | `unknown` | red |
 | `start_ts` not an integer, any other outcome | the classifier class, without counting comments | red |
-| Comments unreadable or unparseable | `unknown` | red |
+| Comment lookup unavailable or response invalid | `unknown` | red; reports that verification was unavailable, not that the review was absent |
+
+The lookup retries transport errors and HTTP 5xx responses, with up to three attempts per page.
+Other HTTP errors and invalid responses are not retried. The verifier uses comments only after all pages have loaded successfully.
+The verifier uses GitHub CLI for requests, including the runner's configured proxy.
 
 `class` is also empty after an intentional dry run with `expect_comment: "false"`, so empty `class` alone does not prove delivery.
 A dry run verifies nothing and stays green; when `review_outcome` is not `success`, it still uploads the transcript artifact, even if the upload fails.

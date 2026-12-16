@@ -1,13 +1,56 @@
 #!/usr/bin/env node
 
+import { execFile } from "node:child_process";
 import { appendFileSync, readFileSync } from "node:fs";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
+import { promisify } from "node:util";
 
 import { classifyExecution, getErrorDetails } from "../classify-claude-review/classify-claude-review-execution.mjs";
+import { GitHub, isObject } from "../lib/github-api.mjs";
 
 const REVIEWER_LOGIN = "claude[bot]";
 const EXECUTION_HEAD_BYTES = 800;
+const exec = promisify(execFile);
+const TRANSIENT_READ_ERROR = /(?:\b(?:EOF|connection reset by peer|connection refused|i\/o timeout|TLS handshake timeout|temporary failure in name resolution))$/i;
+
+class ReviewGitHub extends GitHub {
+  label = "verify-claude-review";
+
+  constructor(env) {
+    super(env.GITHUB_API_URL ?? "https://api.github.com", env.REPO, env.GH_TOKEN);
+    this.hostname = new URL(env.GITHUB_SERVER_URL ?? "https://github.com").hostname;
+    this.env = { ...env, GH_ENTERPRISE_TOKEN: env.GH_TOKEN, GH_PROMPT_DISABLED: "1", GH_FORCE_TTY: "", NO_COLOR: "1" };
+  }
+
+  async transport(url, { headers }, timeout) {
+    const args = ["api", "--hostname", this.hostname, "--method", "GET", "--include", "--header", `Accept: ${headers.Accept}`, url];
+    let stdout;
+    let failure;
+    try {
+      ({ stdout } = await exec("gh", args, { env: this.env, timeout, maxBuffer: 64 * 1024 * 1024 }));
+    } catch (error) {
+      stdout = error.stdout ?? "";
+      failure = error;
+    }
+    const status = Number(stdout.match(/^HTTP\/\S+ (\d{3})\b/)?.[1]);
+    if (status >= 300) return { ok: false, status };
+    if (failure) {
+      if (failure.killed || (failure.code === 1 && TRANSIENT_READ_ERROR.test(failure.stderr?.trimEnd()))) {
+        throw new TypeError("GitHub CLI request was interrupted");
+      }
+      throw new Error("GitHub CLI could not read the response");
+    }
+    const responseHeaders = stdout.match(/^[\s\S]*?\r?\n\r?\n/)?.[0];
+    if (!status || !responseHeaders) throw new Error("GitHub CLI returned invalid response headers");
+    const links = Array.from(responseHeaders.matchAll(/^link:[ \t]*([^\r\n]*)/gim), (line) => line[1]).join(", ");
+    return {
+      ok: true,
+      headers: new Map([["link", links]]),
+      text: () => stdout.slice(responseHeaders.length),
+    };
+  }
+}
 
 export const CLASS_ANNOTATIONS = Object.freeze({
   "never-posted":
@@ -33,16 +76,11 @@ function timestamp(value) {
   return Number.isNaN(parsed) ? null : Math.floor(parsed / 1000);
 }
 
-/** Count in-window claude[bot] comments from a `gh api --paginate --slurp` payload. */
-export function countReviewComments(payload, { marker, start }) {
-  if (!Array.isArray(payload)) {
-    throw new TypeError("comments payload must be a list");
-  }
-  const comments = payload.length > 0 && payload.every(Array.isArray) ? payload.flat() : payload;
+function countReviewComments(comments, { marker, start }) {
   let posted = 0;
   let marked = 0;
   for (const comment of comments) {
-    if (typeof comment !== "object" || comment === null || Array.isArray(comment)) {
+    if (!isObject(comment)) {
       throw new TypeError("comment must be an object");
     }
     const createdAt = timestamp(comment.created_at);
@@ -80,17 +118,10 @@ function executionHead(executionFile) {
  * successful review is unknown, and an unsuccessful one keeps the
  * classifier's class.
  */
-export function evaluate({ commentsText, env, log }) {
+export function evaluate({ counts, env, log }) {
   const head = env.HEAD_SHA ?? "";
   const start = Number.parseInt(env.START_TS ?? "", 10);
   if (Number.isInteger(start)) {
-    let counts;
-    try {
-      counts = countReviewComments(JSON.parse(commentsText), { marker: env.RUN_MARKER ?? "", start });
-    } catch (error) {
-      log(`::error::invalid review-comment evidence for head ${head}: ${getErrorDetails(error).message}`);
-      return "unknown";
-    }
     if (counts.posted > 0) {
       if (counts.marked === 0) {
         log(
@@ -125,23 +156,33 @@ export function evaluate({ commentsText, env, log }) {
   return failureClass;
 }
 
-export function annotation(failureClass, head) {
+export function annotation(failureClass, head, verificationUnavailable = false) {
+  if (verificationUnavailable) {
+    return `::error::could not verify whether claude-review posted a review comment for head ${head}: review-comment evidence is unavailable (class=${failureClass}).`;
+  }
   const template = CLASS_ANNOTATIONS[failureClass] ?? CLASS_ANNOTATIONS.unknown;
   return `::error::${template.replace("{head}", head)}`;
 }
 
-export function main({ env, log = (line) => process.stdout.write(`${line}\n`) }) {
-  let commentsText;
+export async function verify({ env, log = (line) => process.stdout.write(`${line}\n`) }) {
+  let counts;
   try {
-    commentsText = readFileSync(env.COMMENTS_FILE ?? "", "utf8");
+    if (!/^\d+$/.test(env.PR_NUMBER ?? "")) throw new Error("invalid pull request number");
+    const api = new ReviewGitHub(env);
+    const comments = await api.list(`/issues/${env.PR_NUMBER}/comments`);
+    counts = countReviewComments(comments, {
+      marker: env.RUN_MARKER ?? "",
+      start: Number.parseInt(env.START_TS ?? "", 10),
+    });
   } catch (error) {
-    log(`::error::review comments are unreadable: ${getErrorDetails(error).message}`);
-    return "unknown";
+    log(`::error::could not verify review comments for head ${env.HEAD_SHA ?? ""}: ${getErrorDetails(error).message}`);
+    return { failureClass: "unknown", verificationUnavailable: true };
   }
-  return evaluate({ commentsText, env, log });
+  return { failureClass: evaluate({ counts, env, log }), verificationUnavailable: false };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const failureClass = main({ env: process.env });
-  appendFileSync(process.env.GITHUB_OUTPUT, `class=${failureClass}\n`);
+  const { failureClass, verificationUnavailable } = await verify({ env: process.env });
+  const outputs = verificationUnavailable ? "verification_unavailable=true\n" : "";
+  appendFileSync(process.env.GITHUB_OUTPUT, `class=${failureClass}\n${outputs}`);
 }
