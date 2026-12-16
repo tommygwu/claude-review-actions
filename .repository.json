@@ -46,7 +46,8 @@
     "inert": [
       "AGENTS.md",
       "README.md",
-      ".gitignore"
+      ".gitignore",
+      ".github/dependabot.yml"
     ],
     "units": {
       "node-test": {
