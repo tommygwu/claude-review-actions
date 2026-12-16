@@ -26,6 +26,7 @@ jobs:
         id: cadence
         with:
           github-token: ${{ github.token }}
+          review-exempt-authors: dependabot[bot]
 
   test:
     needs: post-merge-config
