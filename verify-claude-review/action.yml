@@ -1,9 +1,8 @@
 name: Verify claude-review comment
 description: >-
-  Own the whole post-review sequence: verify a claude[bot] review comment was
-  posted this run. If a complete GitHub lookup cannot verify a comment, emit
-  one CLAUDE_REVIEW_FAILURE_CLASS marker, keep the reviewer transcript, and fail.
-  A verified comment always ends green, whatever the review step's outcome.
+  Verify the review comment, classify the result, and retain the transcript
+  under the best-effort review policy:
+  https://github.com/tommygwu/claude-review-actions#best-effort-review-policy
 
 inputs:
   execution_file:
