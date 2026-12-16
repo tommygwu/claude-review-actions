@@ -2,6 +2,7 @@ import {closeSync, cpSync, createReadStream, existsSync, lstatSync, mkdirSync, m
 import {basename, dirname, isAbsolute, join, relative, resolve as absolute, sep} from 'node:path';
 import {GitHub, isObject, positiveId} from '../lib/github-api.mjs';
 import {append, cli, environment, flag, run} from '../lib/action-runtime.mjs';
+import {archiveMembers} from './tar-members.mjs';
 
 const commitPattern = /^[0-9a-f]{40}$/u;
 const resolverPath = 'scripts/companion-toolkit.mts';
@@ -151,11 +152,11 @@ export async function verifyArchive(file, revision, expected, key) {
   }
   if (commit !== revision) throw new Error(`the archive's embedded commit is ${commit || '<none>'}, not ${revision}`);
   const found = new Set();
-  for (const name of run('tar', ['-tf', file]).stdout.split('\n').filter(Boolean)) {
+  for (const {name, directory} of archiveMembers(file)) {
     const members = parts(name);
     if (name.startsWith('/') || members.includes('..')) throw new Error('an archive member leaves the archive root');
     if (members.includes('.git')) throw new Error('the archive holds git metadata');
-    if (!name.endsWith('/')) found.add(members.join('/'));
+    if (!directory) found.add(members.join('/'));
   }
   if (await containsKey(file, Buffer.from(key.trim()))) throw new Error('the archive holds the deploy key');
   const absent = [...expected].filter(path => !found.has(path)).sort();
@@ -194,7 +195,9 @@ async function archive() {
       return name;
     });
     if (!names.length) throw new Error('stamp listed no toolkit stamps');
-    run('tar', ['-rf', file, '-C', staging, '--', ...names]);
+    run('tar', ['-rf', file, '-C', staging, '--', ...names], {
+      env: {...process.env, COPYFILE_DISABLE: '1'},
+    });
   } finally {
     rmSync(staging, {force: true, recursive: true});
   }

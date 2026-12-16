@@ -6,6 +6,7 @@ import {basename, delimiter, dirname, join} from 'node:path';
 import {pathToFileURL, fileURLToPath} from 'node:url';
 import {after, before, test} from 'node:test';
 import assert from 'node:assert/strict';
+import {verifyArchive} from './fetch.mjs';
 
 const entry = fileURLToPath(new URL('./fetch.mjs', import.meta.url));
 const resolver = readFileSync(new URL('./fixtures/companion-toolkit.mts', import.meta.url), 'utf8');
@@ -228,6 +229,18 @@ test('full profile carries both revision stamps and refuses a tracked deploy key
   }
   f.ok('cleanup');
   for (const path of cleanup) assert.equal(existsSync(path), false, path);
+});
+
+test('archive verification recovers filenames escaped by tar', async t => {
+  const f = fixture(t, {checkout: false});
+  const names = ['literal\\n', 'line\nbreak', `${'long-'.repeat(20)}é\nfile`];
+  git(f.directory, 'init', '-q');
+  for (const name of names) file(f.directory, name, 'toolkit fixture\n');
+  git(f.directory, 'add', '--', ...names);
+  git(f.directory, 'commit', '-qm', 'archive fixture');
+  const revision = git(f.directory, 'rev-parse', 'HEAD');
+  git(f.directory, 'archive', '--format=tar', '-o', f.archive, revision);
+  assert.equal(await verifyArchive(f.archive, revision, new Set(names), ''), names.length);
 });
 
 test('cleanup resolves aliased checkout credential paths and leaves external files', t => {

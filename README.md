@@ -369,7 +369,8 @@ The step checks out a disposable `blob:none` probe of agents, resolves the revis
 On `pull_request` events it reads the live pull request body, so a `Companion:` line added after the pull request opened takes effect on the next run, including a re-run.
 It then fetches every missing blob of that revision in one request, archives the files `toolkit-paths` lists for `profile` with `git archive`, and appends the candidate-revision stamps that `stamp` writes.
 `default` is the consumer path list; `openclaw` is the whole tree.
-The archive's embedded commit equals `revision`, and its files equal the profile's list plus the stamps; it never holds `.git` or the deploy key.
+Fetch compares the archive's embedded commit with `revision` and reads member names from the archive headers to verify the profile's files and stamps, including names with backslashes or line breaks.
+It rejects archives that hold `.git` or the deploy key.
 Before any later step, and whether it passed or failed, the step deletes the probe, the key file and known-hosts file its checkout persisted, checkout's credential include file, and any other copy of the key in `$RUNNER_TEMP`.
 It uploads artifact `agents-toolkit` (file `agents-toolkit.tar`) with `overwrite: true`, so a re-run replaces it.
 
