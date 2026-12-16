@@ -7,7 +7,7 @@ import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 
 import { classifyExecution, getErrorDetails } from "../classify-claude-review/classify-claude-review-execution.mjs";
-import { ApiError, GitHub, isObject } from "../lib/github-api.mjs";
+import { GitHub, isObject } from "../lib/github-api.mjs";
 
 const REVIEWER_LOGIN = "claude[bot]";
 const EXECUTION_HEAD_BYTES = 800;
@@ -34,7 +34,7 @@ class ReviewGitHub extends GitHub {
       failure = error;
     }
     const status = Number(stdout.match(/^HTTP\/\S+ (\d{3})\b/)?.[1]);
-    if (status >= 300) throw new ApiError(status, "GET", new URL(url).pathname);
+    if (status >= 300) return { ok: false, status };
     if (failure) {
       if (failure.killed || (failure.code === 1 && TRANSIENT_READ_ERROR.test(failure.stderr?.trimEnd()))) {
         throw new TypeError("GitHub CLI request was interrupted");
@@ -44,7 +44,11 @@ class ReviewGitHub extends GitHub {
     const responseHeaders = stdout.match(/^[\s\S]*?\r?\n\r?\n/)?.[0];
     if (!status || !responseHeaders) throw new Error("GitHub CLI returned invalid response headers");
     const links = Array.from(responseHeaders.matchAll(/^link:[ \t]*([^\r\n]*)/gim), (line) => line[1]).join(", ");
-    return [stdout.slice(responseHeaders.length), links];
+    return {
+      ok: true,
+      headers: new Map([["link", links]]),
+      text: () => stdout.slice(responseHeaders.length),
+    };
   }
 }
 
