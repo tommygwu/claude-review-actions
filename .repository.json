@@ -44,7 +44,9 @@
       "AGENTS.md",
       "README.md",
       ".gitignore",
-      ".github/dependabot.yml"
+      ".github/dependabot.yml",
+      ".github/workflows/claude-code-review.yml",
+      ".github/workflows/claude.yml"
     ],
     "units": {
       "node-test": {
