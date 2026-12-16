@@ -1,8 +1,8 @@
 import {execFile, execFileSync, spawnSync} from 'node:child_process';
-import {cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync} from 'node:fs';
+import {chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync} from 'node:fs';
 import {createServer} from 'node:http';
 import {tmpdir} from 'node:os';
-import {basename, dirname, join} from 'node:path';
+import {basename, delimiter, dirname, join} from 'node:path';
 import {pathToFileURL, fileURLToPath} from 'node:url';
 import {after, before, test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -90,7 +90,10 @@ function fixture(t, {checkout = true, aliasAction = false} = {}) {
   };
   const commandAsync = (name, options) => new Promise((done, reject) => {
     execFile(process.execPath, [script, name], {env: {...env, ...options}, timeout: 30_000},
-      (error, stdout, stderr) => error ? reject(new Error(stderr, {cause: error})) : done(stdout));
+      (error, stdout, stderr) => {
+        if (error && typeof error.code !== 'number') reject(error);
+        else done({status: error?.code ?? 0, stdout, stderr});
+      });
   });
   if (checkout) {
     git(workspace, 'clone', '-q', '--branch', 'main', '--depth=1', '--filter=blob:none', '--no-checkout',
@@ -127,13 +130,46 @@ test('default branch archives the declared profile and cleanup keeps the publish
   f.ok('move');
   f.ok('resolve');
   assert.equal(readFileSync(f.output, 'utf8'), `revision=${main}\n`);
-  const archiveOutput = f.ok('archive', {FETCH_REVISION: main});
-  assert.match(archiveOutput, /Hydrated [1-9]\d* missing objects in one fetch/u);
+  f.ok('archive', {FETCH_REVISION: main});
   assert.deepEqual(archiveFiles(f), ['.candidate-revision', 'readme.txt']);
   assert.equal(archiveCommit(f), main);
   f.ok('cleanup');
   for (const path of cleanup) assert.equal(existsSync(path), false, path);
   assert.equal(existsSync(f.archive), true);
+});
+
+test('one batch hydrates the objects before archiving with the origin unavailable', t => {
+  const f = fixture(t);
+  f.ok('move');
+  f.ok('resolve');
+  const probe = join(f.temp, 'agents-probe');
+  const fetchLog = join(f.directory, 'fetches');
+  const missingOrigin = pathToFileURL(join(f.directory, 'unavailable.git')).href;
+  const realGit = execFileSync('/bin/sh', ['-c', 'command -v git'], {encoding: 'utf8'}).trim();
+  const shim = file(f.directory, 'bin/git', `#!/bin/sh
+set -e
+if [ "$1" = --literal-pathspecs ] && [ "$4" = fetch ]; then
+  test ! -e "$FIXTURE_FETCH_LOG"
+  cat > "$FIXTURE_FETCH_LOG"
+  "$FIXTURE_GIT" "$@" < "$FIXTURE_FETCH_LOG"
+  "$FIXTURE_GIT" remote set-url origin "$FIXTURE_MISSING_ORIGIN"
+  exit 0
+fi
+if [ "$1" = --literal-pathspecs ] && [ "$2" = archive ]; then
+  test "$GIT_NO_LAZY_FETCH" = 1
+  test "$("$FIXTURE_GIT" remote get-url origin)" = "$FIXTURE_MISSING_ORIGIN"
+fi
+exec "$FIXTURE_GIT" "$@"
+`);
+  chmodSync(shim, 0o755);
+  f.ok('archive', {
+    FETCH_REVISION: main, PATH: [dirname(shim), process.env.PATH].join(delimiter),
+    FIXTURE_GIT: realGit, FIXTURE_FETCH_LOG: fetchLog, FIXTURE_MISSING_ORIGIN: missingOrigin,
+  });
+  assert.equal(git(probe, 'remote', 'get-url', 'origin'), missingOrigin);
+  assert.match(readFileSync(fetchLog, 'utf8'), /^(?:[0-9a-f]{40}\n){2,}$/u);
+  assert.deepEqual(archiveFiles(f), ['.candidate-revision', 'readme.txt']);
+  assert.equal(archiveCommit(f), main);
 });
 
 test('live pull request body selects the companion and reads its path list', async t => {
@@ -147,14 +183,27 @@ test('live pull request body selects the companion and reads its path list', asy
   t.after(() => server.close());
   await new Promise(done => server.listen(0, '127.0.0.1', done));
   f.ok('move');
-  await f.commandAsync('resolve', {
+  const result = await f.commandAsync('resolve', {
     GITHUB_API_URL: `http://127.0.0.1:${server.address().port}`, GITHUB_EVENT_NAME: 'pull_request',
   });
+  assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(requests, [['/repos/test-owner/consumer/pulls/7', 'Bearer fixture-token']]);
   assert.equal(readFileSync(f.output, 'utf8'), `revision=${companion}\n`);
   f.ok('archive', {FETCH_REVISION: companion});
   assert.equal(archiveCommit(f), companion);
   assert.deepEqual(archiveFiles(f), ['.candidate-revision', 'only-on-companion.txt', 'readme.txt']);
+});
+
+test('resolution requires exactly one full revision line', t => {
+  const f = fixture(t);
+  f.ok('move');
+  for (const output of ['reason=none', 'revision=abc123', `revision=${main}\nrevision=${companion}`]) {
+    file(f.temp, 'agents-probe/scripts/companion-toolkit.mts', `console.log(${JSON.stringify(output)});\n`);
+    const result = f.command('resolve');
+    assert.equal(result.status, 1, result.stderr);
+    assert.match(result.stderr, /did not print exactly one revision/u);
+    assert.equal(existsSync(f.output), false);
+  }
 });
 
 test('full profile carries both revision stamps and refuses a tracked deploy key', t => {
@@ -204,6 +253,52 @@ test('fetch validates input before checkout even when started through a symlink'
   assert.equal(noKey.status, 1);
   assert.match(noKey.stderr, /deploy-key is empty/u);
   f.ok('check', {FETCH_UPLOAD: 'false', FETCH_REPOSITORY_PRIVATE: 'false'});
+});
+
+test('fetch rejects Git 2.43 and accepts Git 2.44', t => {
+  const f = fixture(t, {checkout: false});
+  const shim = file(f.directory, 'bin/git', '#!/bin/sh\n[ "$1" = --version ] && printf "git version %s\\n" "$FIXTURE_GIT_VERSION"\n');
+  chmodSync(shim, 0o755);
+  const PATH = [dirname(shim), process.env.PATH].join(delimiter);
+  const tooOld = f.command('check', {PATH, FIXTURE_GIT_VERSION: '2.43.7'});
+  assert.equal(tooOld.status, 1, tooOld.stderr);
+  assert.match(tooOld.stderr, /needs git >= 2\.44/u);
+  f.ok('check', {PATH, FIXTURE_GIT_VERSION: '2.44.0'});
+});
+
+test('upload requires API proof of a private repository when event visibility is missing', async t => {
+  const f = fixture(t, {checkout: false});
+  const requests = [];
+  let reply;
+  const server = createServer((request, response) => {
+    requests.push(request.url);
+    response.writeHead(reply.code, {'content-type': 'application/json'});
+    response.end(JSON.stringify(reply.body));
+  });
+  t.after(() => server.close());
+  await new Promise(done => server.listen(0, '127.0.0.1', done));
+  const options = {GITHUB_API_URL: `http://127.0.0.1:${server.address().port}`, FETCH_UPLOAD: 'true'};
+  const cases = [
+    {code: 200, body: {private: true}},
+    {code: 200, body: {private: false}, failure: /public repository/u},
+    {code: 200, body: {id: 1}, failure: /no repository visibility/u},
+    {code: 403, body: {}, failure: /HTTP 403/u},
+  ];
+  for (const scenario of cases) {
+    reply = scenario;
+    const result = await f.commandAsync('check', options);
+    assert.equal(result.status, scenario.failure ? 1 : 0, result.stderr);
+    if (scenario.failure) assert.match(result.stderr, scenario.failure);
+  }
+  assert.deepEqual(requests, cases.map(() => '/repos/test-owner/consumer'));
+});
+
+test('cleanup with an empty deploy key preserves unrelated empty files', t => {
+  const f = fixture(t);
+  const empty = file(f.temp, 'empty-file', '');
+  f.ok('cleanup', {FETCH_DEPLOY_KEY: ''});
+  assert.equal(readFileSync(empty, 'utf8'), '');
+  assert.equal(existsSync(f.probe), false);
 });
 
 test('cleanup reports malformed checkout configuration and still removes both probes and keys', t => {

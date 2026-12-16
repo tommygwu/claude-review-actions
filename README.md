@@ -219,8 +219,8 @@ Use `decide` in `post-merge-config` and gate every pull request and push test jo
 Use `check` from an hourly workflow to rerun the newest untested default-branch push in `interval` mode.
 Reruns use GitHub's run rerun endpoint, keep event `push`, and start attempt 2 or later.
 The action sets up this repository's pinned Node and uses its standard library, Git, and GitHub records. It keeps no persistent cadence state.
-Cadence, run context, and census require HTTPS access to `nodejs.org` to download the pinned Node to the runner's temporary directory. They leave the calling job's `PATH` intact.
-On Linux, cadence, run-context, and census need `libatomic.so.1` to start Node 25 and later.
+Cadence, run context, census, toolkit fetch, and toolkit restore require HTTPS access to `nodejs.org` to download the pinned Node to the runner's temporary directory. They leave the calling job's `PATH` intact.
+On Linux these actions need `libatomic.so.1` to start Node 25 and later.
 The actions install `libatomic1` if it is absent on a Debian or Ubuntu runner with apt and root (or passwordless sudo).
 On other Linux runners, include the library in the runner image.
 
@@ -359,7 +359,7 @@ jobs:
           report-job: Test
 ```
 
-Fetch and restore run on this repository's pinned Node. Fetch runs the resolver on the Node pinned by the trusted agents probe. Both actions start Node by its full path and leave the job's `PATH` unchanged.
+Fetch and restore [set up this repository's pinned Node](#post-merge-cadence). Fetch can download a second Node version if the trusted agents probe pins a different one for its resolver.
 Every input reaches a program through `env:`.
 
 ### agents-toolkit-fetch
