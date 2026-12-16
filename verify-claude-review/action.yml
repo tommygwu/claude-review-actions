@@ -1,9 +1,9 @@
 name: Verify claude-review comment
 description: >-
   Own the whole post-review sequence: verify a claude[bot] review comment was
-  posted this run, and when none was, emit one CLAUDE_REVIEW_FAILURE_CLASS
-  marker, keep the reviewer transcript, and fail. A verified comment always
-  ends green, whatever the review step's outcome.
+  posted this run. If a complete GitHub lookup cannot verify a comment, emit
+  one CLAUDE_REVIEW_FAILURE_CLASS marker, keep the reviewer transcript, and fail.
+  A verified comment always ends green, whatever the review step's outcome.
 
 inputs:
   execution_file:
@@ -62,7 +62,6 @@ runs:
         GH_TOKEN: ${{ inputs.github_token }}
         REPO: ${{ github.repository }}
         PR_NUMBER: ${{ inputs.pr_number }}
-        COMMENTS_FILE: ${{ runner.temp }}/claude-review-comments.json
         RUN_MARKER: ${{ inputs.run_marker }}
         START_TS: ${{ inputs.start_ts }}
         HEAD_SHA: ${{ inputs.head_sha }}
@@ -82,14 +81,9 @@ runs:
           fi
           exit 0
         fi
-        if ! gh api --paginate --slurp "repos/$REPO/issues/$PR_NUMBER/comments" > "$COMMENTS_FILE"; then
-          echo "::error::could not list PR comments (gh api failed); cannot verify a review comment exists for head ${HEAD_SHA}."
-          echo "class=unknown" >> "$GITHUB_OUTPUT"
-          exit 0
-        fi
         if ! node "$ACTION_PATH/verify-claude-review.mjs"; then
           echo "::error::the comment verifier crashed for head ${HEAD_SHA}."
-          echo "class=unknown" >> "$GITHUB_OUTPUT"
+          printf 'class=unknown\nverification_unavailable=true\n' >> "$GITHUB_OUTPUT"
         fi
 
     - if: ${{ inputs.execution_file != '' && (steps.evaluate.outputs.class != '' || steps.evaluate.outputs.keep_transcript == 'true') }}
@@ -107,14 +101,15 @@ runs:
       shell: bash
       env:
         FAILURE_CLASS: ${{ steps.evaluate.outputs.class }}
+        VERIFICATION_UNAVAILABLE: ${{ steps.evaluate.outputs.verification_unavailable }}
         HEAD_SHA: ${{ inputs.head_sha }}
         ACTION_PATH: ${{ github.action_path }}
       run: |
         set -euo pipefail
         node --input-type=module -e '
           const { annotation } = await import(process.env.ACTION_PATH + "/verify-claude-review.mjs");
-          console.log(annotation(process.env.FAILURE_CLASS, process.env.HEAD_SHA));
-        ' || echo "::error::claude-review posted no review comment for head ${HEAD_SHA} (class=${FAILURE_CLASS})."
+          console.log(annotation(process.env.FAILURE_CLASS, process.env.HEAD_SHA, process.env.VERIFICATION_UNAVAILABLE === "true"));
+        ' || echo "::error::could not verify the Claude review for head ${HEAD_SHA} (class=${FAILURE_CLASS})."
         # The marker prints last so the classifier's last-marker rule reads it.
         echo "CLAUDE_REVIEW_FAILURE_CLASS=${FAILURE_CLASS}"
         exit 1

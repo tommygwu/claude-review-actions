@@ -1,16 +1,17 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFile, spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, it } from "node:test";
-
-import { main } from "./verify-claude-review.mjs";
+import { promisify } from "node:util";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const START = 1_800_000_000;
 const MARKER = "<!-- claude-review-run:1:1:abc -->";
+const exec = promisify(execFile);
 
 function comment({ login = "claude[bot]", body = `# Code Review\n${MARKER}`, at = START + 5 } = {}) {
   return { user: { login }, body, created_at: new Date(at * 1000).toISOString() };
@@ -24,16 +25,13 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-function env({ comments, reviewOutcome, execution, startTs = String(START) }) {
-  const commentsFile = path.join(dir, "comments.json");
-  writeFileSync(commentsFile, typeof comments === "string" ? comments : JSON.stringify(comments));
+function env({ reviewOutcome, execution, startTs = String(START) }) {
   let executionFile = "";
   if (execution !== undefined) {
     executionFile = path.join(dir, "execution.json");
     writeFileSync(executionFile, JSON.stringify(execution));
   }
   return {
-    COMMENTS_FILE: commentsFile,
     RUN_MARKER: MARKER,
     START_TS: startTs,
     HEAD_SHA: "abc",
@@ -43,8 +41,11 @@ function env({ comments, reviewOutcome, execution, startTs = String(START) }) {
   };
 }
 
-function classOf(inputs) {
-  return main({ env: env(inputs), log: () => {} });
+async function classOf({ comments, ...inputs }) {
+  const { output } = await runEvaluate(env(inputs), () => ({
+    body: typeof comments === "string" ? comments : JSON.stringify(comments),
+  }));
+  return new URLSearchParams(output.trimEnd().replaceAll("\n", "&")).get("class");
 }
 
 function runBlock(stepId) {
@@ -62,27 +63,34 @@ function runBlock(stepId) {
   return body.join("\n");
 }
 
-function runEvaluate(stepEnv) {
-  const bin = path.join(dir, "bin");
-  mkdirSync(bin, { recursive: true });
-  writeFileSync(path.join(bin, "gh"), "#!/usr/bin/env bash\necho '[[]]'\n", { mode: 0o755 });
+async function runEvaluate(stepEnv, reply = () => ({})) {
+  const attempts = [];
+  const server = createServer((request, response) => {
+    const { status = 200, headers = {}, body = "[]" } = reply(request, attempts.length);
+    attempts.push({ path: request.url, status });
+    response.writeHead(status, headers).end(body);
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const outputFile = path.join(dir, "github-output");
   writeFileSync(outputFile, "");
-  const result = spawnSync("bash", ["-c", runBlock("evaluate")], {
-    env: {
-      ...process.env,
-      EXPECT_COMMENT: "true",
-      ...stepEnv,
-      PATH: `${bin}${path.delimiter}${process.env.PATH}`,
-      GITHUB_OUTPUT: outputFile,
-      ACTION_PATH: HERE,
-      REPO: "acme/app",
-      PR_NUMBER: "1",
-    },
-    encoding: "utf8",
-  });
-  assert.equal(result.status, 0, result.stderr);
-  return readFileSync(outputFile, "utf8");
+  try {
+    const { stdout, stderr } = await exec("bash", ["-c", runBlock("evaluate")], {
+      env: {
+        ...process.env,
+        EXPECT_COMMENT: "true",
+        ...stepEnv,
+        GITHUB_OUTPUT: outputFile,
+        ACTION_PATH: HERE,
+        REPO: "acme/app",
+        PR_NUMBER: "1",
+        GH_TOKEN: "test-token",
+        GITHUB_API_URL: `http://127.0.0.1:${server.address().port}`,
+      },
+    });
+    return { output: readFileSync(outputFile, "utf8"), stdout, stderr, attempts };
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
 }
 
 const USAGE_REJECTED = [
@@ -91,56 +99,67 @@ const USAGE_REJECTED = [
 ];
 
 describe("verify-claude-review", () => {
-  it("labels a successful review that posted nothing never-posted", () => {
+  it("labels a successful review that posted nothing never-posted", async () => {
     // openclaw-cake#413 run 40722142710: the review step succeeded, posted
     // nothing, and the old guard skipped the classifier, leaving `unknown`.
-    assert.equal(runEvaluate(env({ comments: [], reviewOutcome: "success" })), "class=never-posted\n");
+    const { output, attempts } = await runEvaluate(env({ reviewOutcome: "success" }));
+    assert.equal(output, "class=never-posted\n");
+    assert.equal(attempts.length, 1);
   });
 
-  it("classifies a skipped review with no start time instead of labeling it unknown", () => {
+  it("classifies a skipped review with no start time instead of labeling it unknown", async () => {
     // ampedrevenue/databakes#36: a failed checkout left start_ts empty and
     // skipped the review step; `unknown` hid a rerunnable startup-failure.
-    assert.equal(runEvaluate(env({ comments: [], reviewOutcome: "skipped", startTs: "" })), "class=startup-failure\n");
+    assert.equal((await runEvaluate(env({ reviewOutcome: "skipped", startTs: "" }))).output, "class=startup-failure\n");
   });
 
-  it("keeps unknown for a successful review with no start time", () => {
-    assert.equal(classOf({ comments: [[comment()]], reviewOutcome: "success", startTs: "" }), "unknown");
+  it("keeps unknown for a successful review with no start time", async () => {
+    assert.equal(await classOf({ comments: [comment()], reviewOutcome: "success", startTs: "" }), "unknown");
   });
 
-  it("passes a posted comment even when the review step then failed", () => {
-    assert.equal(classOf({ comments: [[comment()]], reviewOutcome: "failure", execution: USAGE_REJECTED }), "");
+  it("passes a posted comment even when the review step then failed", async () => {
+    assert.equal(await classOf({ comments: [comment()], reviewOutcome: "failure", execution: USAGE_REJECTED }), "");
   });
 
-  it("keeps the classifier class for a failed review that posted nothing", () => {
-    assert.equal(classOf({ comments: [[]], reviewOutcome: "failure", execution: USAGE_REJECTED }), "out-of-usage");
+  it("keeps the classifier class for a failed review that posted nothing", async () => {
+    assert.equal(await classOf({ comments: [], reviewOutcome: "failure", execution: USAGE_REJECTED }), "out-of-usage");
   });
 
-  it("reads the skip marker so a workflow self-edit stays workflow-modified", () => {
+  it("reads the skip marker so a workflow self-edit stays workflow-modified", async () => {
     writeFileSync(path.join(dir, "claude-review-skip.json"), JSON.stringify({ reason: "workflow-modified" }));
-    assert.equal(classOf({ comments: [[]], reviewOutcome: "failure" }), "workflow-modified");
+    assert.equal(await classOf({ comments: [], reviewOutcome: "failure" }), "workflow-modified");
   });
 
-  it("passes a claude[bot] comment that lost the run marker", () => {
-    assert.equal(classOf({ comments: [[comment({ body: "# Code Review" })]], reviewOutcome: "success" }), "");
+  it("passes a review after a transient lookup failure without requiring the run marker", async () => {
+    const { output, attempts, stdout } = await runEvaluate(env({ reviewOutcome: "success" }), (_request, index) =>
+      index === 0 ? { status: 503 } : { body: JSON.stringify([comment({ body: "# Code Review" })]) });
+    assert.deepEqual(attempts.map(({ status }) => status), [503, 200]);
+    assert.equal(output, "class=\n");
+    assert.match(stdout, /none carries this run's marker/);
   });
 
-  it("counts only claude[bot] comments inside the run window, on any page", () => {
-    const forged = [[comment({ login: "octocat" })], [comment({ at: START - 1 })]];
-    assert.equal(classOf({ comments: forged, reviewOutcome: "success" }), "never-posted");
-    assert.equal(classOf({ comments: [...forged, [comment()]], reviewOutcome: "failure" }), "");
+  it("counts only claude[bot] comments inside the run window, on any page", async () => {
+    const forged = [comment({ login: "octocat" }), comment({ at: START - 1 })];
+    assert.equal(await classOf({ comments: forged, reviewOutcome: "success" }), "never-posted");
+    const { output } = await runEvaluate(env({ reviewOutcome: "failure" }), (request, index) =>
+      index === 0
+        ? { headers: { Link: `<http://${request.headers.host}${request.url}&page=2>; rel="next"` }, body: JSON.stringify(forged) }
+        : { body: JSON.stringify([comment()]) });
+    assert.equal(output, "class=\n");
   });
 
-  it("keeps the transcript of a failed dry-run review and stays green", () => {
+  it("keeps the transcript of a failed dry-run review and stays green", async () => {
     // ampedrevenue/hcos (task 408557c1): a dry run renders instead of posting,
     // so a failed render left no transcript once hcos dropped its own upload.
-    const dryRun = (reviewOutcome) =>
-      runEvaluate({ ...env({ comments: [], reviewOutcome }), EXPECT_COMMENT: "false" });
-    assert.equal(dryRun("failure"), "class=\nkeep_transcript=true\n");
-    assert.equal(dryRun("success"), "class=\nkeep_transcript=false\n");
+    for (const reviewOutcome of ["failure", "success"]) {
+      const { output, attempts } = await runEvaluate({ ...env({ reviewOutcome }), EXPECT_COMMENT: "false" });
+      assert.equal(output, `class=\nkeep_transcript=${reviewOutcome === "failure"}\n`);
+      assert.equal(attempts.length, 0);
+    }
   });
 
-  it("fails closed on an unparseable comments payload", () => {
-    assert.equal(classOf({ comments: "not json", reviewOutcome: "success" }), "unknown");
+  it("fails closed on an unparseable comments payload", async () => {
+    assert.equal(await classOf({ comments: "not json", reviewOutcome: "success" }), "unknown");
   });
 });
 

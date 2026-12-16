@@ -175,7 +175,10 @@ Owns the whole post-review sequence: verify, classify, keep the transcript, and 
 | No comment, any other outcome | the [classifier](#failure-classes) class | red |
 | `start_ts` not an integer, `review_outcome=success` | `unknown` | red |
 | `start_ts` not an integer, any other outcome | the classifier class, without counting comments | red |
-| Comments unreadable or unparseable | `unknown` | red |
+| Comment lookup unavailable or response invalid | `unknown` | red; reports that verification was unavailable, not that the review was absent |
+
+The lookup retries transport errors and HTTP 5xx responses, with up to three attempts per page.
+Other HTTP errors and invalid responses are not retried. The verifier uses comments only after all pages have loaded successfully.
 
 `class` is also empty after an intentional dry run with `expect_comment: "false"`, so empty `class` alone does not prove delivery.
 A dry run verifies nothing and stays green; when `review_outcome` is not `success`, it still uploads the transcript artifact, even if the upload fails.

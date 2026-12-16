@@ -55,7 +55,8 @@
           "review/**",
           "objective-context/**",
           "classify-claude-review/**",
-          "verify-claude-review/**"
+          "verify-claude-review/**",
+          "lib/github-api.mjs"
         ]
       },
       "ci-run-context": {

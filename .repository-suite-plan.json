@@ -30,6 +30,7 @@
         "objective-context",
         "classify-claude-review",
         "verify-claude-review",
+        "lib/github-api.mjs",
         "scripts/run-node-tests.sh"
       ],
       "dependencies": [],
