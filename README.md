@@ -392,12 +392,12 @@ It always unpacks at `$RUNNER_TEMP/agents-toolkit`, outside the checkout, and re
 A missing artifact fails with a message that says to re-run all jobs.
 
 It installs the mise version and checksum pinned in [restore.mjs](agents-toolkit/restore.mjs) at `$RUNNER_TEMP/mise/bin/mise`; a platform with no pinned download fails. Agents CI pins its own mise, so update both when you change the version.
-On Linux it runs the toolkit's `ci_node_prepare`. Mise installs the pinned toolkit Node and the toolkit sets up Corepack. Restore installs Python only while the toolkit's `.repository.json` declares a Python runtime, at the series in that runtime's `version_source`. It has no `python` input; GitHub warns about a caller that still passes one and ignores it.
+On Linux it runs the toolkit's `ci_node_prepare`. Mise installs the pinned toolkit Node and the toolkit sets up Corepack. Restore installs Python only when the toolkit's `.repository.json` declares a Python runtime and `python` is `true` (the default). It uses the series in the runtime's `version_source`. Set `python: 'false'` for Node-only jobs.
 It writes `AGENTS_REPO`, `AGENTS_NODE`, `AGENTS_ARCHIVE`, and `REPO_RUNTIME_MISE_BIN` to `GITHUB_ENV` and never writes `GITHUB_PATH`, so the job's own commands keep their own Node.
 Call toolkit commands through `$AGENTS_REPO`; a later `repo-runtime` call finds mise through `REPO_RUNTIME_MISE_BIN`.
 
 The step owns the toolkit runtime cache at `~/.local/share/mise`.
-The cache key includes OS, architecture, and a hash of the Node, pnpm, and mise pins, plus the Python pin when agents declares Python.
+The cache key includes OS, architecture, and a hash of the Node, pnpm, and mise pins. It includes the Python pin when restore plans to install Python.
 On GitHub-hosted runners it restores the newest patch in that pin family and reuses an installed Python patch offline.
 It saves only when `save` is `true` on a default-branch push or schedule and the saved key differs, the same trust rule as agents CI's own runtime cache.
 `cache: false` skips both restore and save.

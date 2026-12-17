@@ -75,18 +75,22 @@ jobs:
           - os: ubuntu-latest
             profile: default
             cache: 'true'
+            python: 'true'
             host-link: ''
           - os: macos-latest
             profile: default
             cache: 'false'
+            python: 'false'
             host-link: ''
           - os: ubuntu-latest
             profile: openclaw
             cache: 'true'
+            python: 'false'
             host-link: packages/openclaw-shared
           - os: ubuntu-24.04-arm
             profile: default
             cache: 'false'
+            python: 'false'
             host-link: ''
     steps:
       - uses: actions/checkout@v7
@@ -105,6 +109,7 @@ jobs:
         uses: ./agents-toolkit
         with:
           cache: ${{ matrix.cache }}
+          python: ${{ matrix.python }}
           host-link: ${{ matrix.host-link }}
       - name: Check the restored toolkit
         env:
@@ -137,18 +142,21 @@ jobs:
           fi
           echo "Restored toolkit checks passed for $PROFILE at $REVISION"
       - name: Call the toolkit runtime from a later step
+        if: matrix.python == 'true'
         run: '"$AGENTS_REPO/skills/repo-runtime/scripts/repo-runtime" check --repo "$AGENTS_REPO"'
 
-      - name: Check that installed Python matches the agents declaration
+      - name: Check the expected Python installation
         shell: bash
+        env:
+          PYTHON_ALLOWED: ${{ matrix.python }}
         run: |
           set -euo pipefail
           MISE_CEILING_PATHS="$(dirname "$RUNNER_TEMP")"
           export MISE_CEILING_PATHS MISE_OFFLINE=1
           cd "$RUNNER_TEMP"
-          declared="$(jq 'any(.runtime, .additional_runtimes[]?; .kind == "python")' "$AGENTS_REPO/.repository.json")"
+          expected="$(jq --arg allowed "$PYTHON_ALLOWED" '$allowed == "true" and any(.runtime, .additional_runtimes[]?; .kind == "python")' "$AGENTS_REPO/.repository.json")"
           installed="$("$REPO_RUNTIME_MISE_BIN" ls --installed python --json | jq 'length > 0')"
-          [[ "$installed" == "$declared" ]] || { echo "::error::agents declares Python: $declared, installed: $installed"; exit 1; }
+          [[ "$installed" == "$expected" ]] || { echo "::error::Python expected: $expected, installed: $installed"; exit 1; }
 
   toolkit-census:
     name: Toolkit census

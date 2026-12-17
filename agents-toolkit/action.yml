@@ -1,6 +1,9 @@
 name: Restore the agents toolkit
-description: Unpack artifact agents-toolkit at $RUNNER_TEMP/agents-toolkit and provision its Node, and the Python it declares, without changing PATH.
+description: Unpack artifact agents-toolkit at $RUNNER_TEMP/agents-toolkit and provision its Node and optional Python without changing PATH.
 inputs:
+  python:
+    description: Install Python when the toolkit declares it. Set false for Node-only jobs.
+    default: 'true'
   cache:
     description: Restore and save the toolkit runtime cache; false skips both.
     default: 'true'
@@ -51,6 +54,7 @@ runs:
         ACTION_NODE: ${{ steps.node.outputs.node }}
         RESTORE_ACTION_PATH: ${{ github.action_path }}
         INPUT_CACHE: ${{ inputs.cache }}
+        INPUT_PYTHON: ${{ inputs.python }}
         INPUT_SAVE: ${{ inputs.save }}
         DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         RUNNER_ENVIRONMENT: ${{ runner.environment }}

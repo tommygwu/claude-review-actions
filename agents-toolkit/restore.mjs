@@ -72,7 +72,7 @@ function pinDigest(python) {
 }
 
 function plan() {
-  const python = declaredPython();
+  const python = flag('INPUT_PYTHON', 'true') ? declaredPython() : undefined;
   const cache = flag('INPUT_CACHE', 'true');
   const saving = flag('INPUT_SAVE', 'false');
   const prefix = `agents-toolkit-${environment('RUNNER_OS')}-${environment('RUNNER_ARCH')}-${pinDigest(python)}-`;

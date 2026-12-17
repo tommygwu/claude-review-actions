@@ -163,6 +163,8 @@ test('the cache prefix follows the Node, pnpm, and declared Python pins and igno
   file(f.toolkit, '.repository.json', JSON.stringify({runtime: pythonRuntime, additional_runtimes: [nodeRuntime]}));
   const declared = f.plan();
   assert.equal(declared.python, 'true');
+  assert.notEqual(declared.prefix, undeclared.prefix);
+  assert.deepEqual(f.plan({INPUT_PYTHON: 'false'}), undeclared);
   const prefixes = [undeclared.prefix, declared.prefix];
   for (const [name, data] of [
     [pythonRuntime.version_source, '3.15\n'],
