@@ -391,13 +391,13 @@ It downloads artifact `agents-toolkit`, unless `$RUNNER_TEMP/agents-toolkit.tar`
 It always unpacks at `$RUNNER_TEMP/agents-toolkit`, outside the checkout, and requires a root `.candidate-revision` that holds one commit.
 A missing artifact fails with a message that says to re-run all jobs.
 
-It installs mise at the version and checksum in the toolkit's `.github/actions/mise-python/runtime-versions.sh`, at `$RUNNER_TEMP/mise/bin/mise`; a platform that file does not list fails.
-On Linux it runs the toolkit's `ci_node_prepare`. Mise installs the pinned toolkit Node and the toolkit sets up Corepack. Restore installs the Python series in the toolkit's `.python-version` by default. Set `python: 'false'` in jobs that only need Node.
+It installs the mise version and checksum pinned in [restore.mjs](agents-toolkit/restore.mjs) at `$RUNNER_TEMP/mise/bin/mise`; a platform with no pinned download fails. Agents CI pins its own mise, so update both when you change the version.
+On Linux it runs the toolkit's `ci_node_prepare`. Mise installs the pinned toolkit Node and the toolkit sets up Corepack. Restore installs Python only while the toolkit's `.repository.json` declares a Python runtime, at the series in that runtime's `version_source`. It has no `python` input; GitHub warns about a caller that still passes one and ignores it.
 It writes `AGENTS_REPO`, `AGENTS_NODE`, `AGENTS_ARCHIVE`, and `REPO_RUNTIME_MISE_BIN` to `GITHUB_ENV` and never writes `GITHUB_PATH`, so the job's own commands keep their own Node.
 Call toolkit commands through `$AGENTS_REPO`; a later `repo-runtime` call finds mise through `REPO_RUNTIME_MISE_BIN`.
 
 The step owns the toolkit runtime cache at `~/.local/share/mise`.
-The cache key includes OS, architecture, and a hash of the toolkit's Node, pnpm, and mise pins. The default cache also includes the Python pin. Node-only restores use a separate cache key.
+The cache key includes OS, architecture, and a hash of the Node, pnpm, and mise pins, plus the Python pin when agents declares Python.
 On GitHub-hosted runners it restores the newest patch in that pin family and reuses an installed Python patch offline.
 It saves only when `save` is `true` on a default-branch push or schedule and the saved key differs, the trust rule agents' `mise-python` uses.
 `cache: false` skips both restore and save.
