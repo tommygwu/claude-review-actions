@@ -29,6 +29,9 @@ jobs:
       group: notion-ci-status-initialize-${{ github.event.pull_request.number }}
       cancel-in-progress: false
     steps:
+      - name: Capture Notion job deadline
+        run: echo "OPENCLAW_NOTION_DEADLINE_MS=$(( ($(date +%s) + 290) * 1000 ))" >> "$GITHUB_ENV"
+
       - name: Checkout trusted writer
         uses: actions/checkout@v7
         with:
@@ -38,16 +41,20 @@ jobs:
           persist-credentials: false
           ssh-key: ${{ secrets.AGENTS_PACKAGE_DEPLOY_KEY }}
 
-      - name: Install declared Python runtime
-        uses: ./agents/.github/actions/mise-python
+      - name: Select declared Node runtime
+        uses: actions/setup-node@v7
         with:
-          version-file: agents/.python-version
-          working-directory: agents
+          node-version-file: agents/.node-version
+          package-manager-cache: false
+
+      - name: Install locked writer dependencies
+        run: |
+          bash agents/skills/repo-runtime/scripts/ensure-corepack.sh "$(dirname "$(dirname "$(command -v node)")")"
+          bash agents/skills/repository/action.sh install-dependencies
 
       - name: Clear prior CI status for current head
-        run: python3.14 -m openclaw_shared.notion_ci_status initialize
+        run: node agents/packages/openclaw-host/src/notion-ci-status.ts initialize
         env:
-          PYTHONPATH: agents/packages/openclaw-shared/src
           GITHUB_TOKEN: ${{ github.token }}
           NOTION_INTEGRATION_TOKEN: ${{ secrets.NOTION_INTEGRATION_TOKEN }}
 
@@ -60,6 +67,9 @@ jobs:
       group: notion-ci-status-${{ github.event.workflow_run.pull_requests[0] && github.event.workflow_run.pull_requests[0].number || github.event.workflow_run.head_sha }}
       cancel-in-progress: false
     steps:
+      - name: Capture Notion job deadline
+        run: echo "OPENCLAW_NOTION_DEADLINE_MS=$(( ($(date +%s) + 290) * 1000 ))" >> "$GITHUB_ENV"
+
       - name: Checkout trusted writer
         uses: actions/checkout@v7
         with:
@@ -69,15 +79,19 @@ jobs:
           persist-credentials: false
           ssh-key: ${{ secrets.AGENTS_PACKAGE_DEPLOY_KEY }}
 
-      - name: Install declared Python runtime
-        uses: ./agents/.github/actions/mise-python
+      - name: Select declared Node runtime
+        uses: actions/setup-node@v7
         with:
-          version-file: agents/.python-version
-          working-directory: agents
+          node-version-file: agents/.node-version
+          package-manager-cache: false
+
+      - name: Install locked writer dependencies
+        run: |
+          bash agents/skills/repo-runtime/scripts/ensure-corepack.sh "$(dirname "$(dirname "$(command -v node)")")"
+          bash agents/skills/repository/action.sh install-dependencies
 
       - name: Write CI status for current head
-        run: python3.14 -m openclaw_shared.notion_ci_status complete
+        run: node agents/packages/openclaw-host/src/notion-ci-status.ts complete
         env:
-          PYTHONPATH: agents/packages/openclaw-shared/src
           GITHUB_TOKEN: ${{ github.token }}
           NOTION_INTEGRATION_TOKEN: ${{ secrets.NOTION_INTEGRATION_TOKEN }}
