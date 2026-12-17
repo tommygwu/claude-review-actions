@@ -11,9 +11,10 @@ import {hostMountReachable, installMise} from './restore.mjs';
 
 const entry = fileURLToPath(new URL('./restore.mjs', import.meta.url));
 const revision = 'a'.repeat(40);
-const versions = '.github/actions/mise-python/runtime-versions.sh';
 const corepack = 'skills/repo-runtime/scripts/ensure-corepack.sh';
 const nodeVersion = '26.1.0';
+const nodeRuntime = {kind: 'node', version_source: '.node-version'};
+const pythonRuntime = {kind: 'python', version_source: 'tools/python-series'};
 
 function file(root, name, data, mode) {
   const path = join(root, name);
@@ -64,8 +65,9 @@ function fixture(t) {
     ...process.env, RUNNER_TEMP: temp, RUNNER_OS: 'Linux', RUNNER_ARCH: 'X64', RUNNER_ENVIRONMENT: 'github-hosted',
     GITHUB_EVENT_NAME: 'pull_request', GITHUB_REF: 'refs/pull/1/merge', DEFAULT_BRANCH: 'main',
     GITHUB_OUTPUT: output, GITHUB_ENV: exported, GITHUB_PATH: pathFile, INPUT_CACHE: 'true', INPUT_SAVE: 'false',
-    INPUT_PYTHON: 'true', CACHE_SAVE: 'false', MISE_LOG: log, MISE_FIXTURE: state,
+    CACHE_SAVE: 'false', MISE_LOG: log, MISE_FIXTURE: state,
   };
+  delete env.INPUT_PYTHON;
   function command(name, options) {
     return spawnSync(process.execPath, [entry, name], {env: {...env, ...options}, encoding: 'utf8', timeout: 15_000});
   }
@@ -74,33 +76,36 @@ function fixture(t) {
     assert.equal(result.status, 0, result.stderr || String(result.error));
     return result.stdout;
   }
-  const pack = ({python, stamp = revision} = {}) => {
+  const pack = ({runtimes = {}, files = {}, stamp = revision} = {}) => {
     file(staging, '.candidate-revision', stamp + '\n');
     file(staging, '.node-version', nodeVersion + '\n');
     file(staging, 'package.json', JSON.stringify({packageManager: 'pnpm@10.1.0'}));
-    const checksum = createHash('sha256').update(miseScript).digest('hex');
-    file(staging, versions, `CI_MISE_VERSION=2026.9.15\nCI_MISE_ASSET=linux-x64\nCI_MISE_SHA256=${checksum}\n`);
+    file(staging, '.repository.json', JSON.stringify({runtime: nodeRuntime, ...runtimes}));
     file(staging, corepack, '#!/bin/sh\nset -eu\nprintf "#!/bin/sh\\nexit 0\\n" > "$1/bin/pnpm"\nchmod +x "$1/bin/pnpm"\n', 0o755);
-    if (python) file(staging, '.python-version', python + '\n');
+    for (const [name, data] of Object.entries(files)) file(staging, name, data);
     execFileSync('tar', ['-cf', archive, '-C', staging, '.']);
   };
   const receipt = path => Object.fromEntries(readFileSync(path, 'utf8').trimEnd().split('\n').map(line => {
     const separator = line.indexOf('=');
     return [line.slice(0, separator), line.slice(separator + 1)];
   }));
+  const plan = options => {
+    ok('plan', options);
+    return receipt(output);
+  };
   return {
-    root, temp, toolkit, archive, state, log, output, exported, pathFile, pack, ok, command, receipt,
+    root, temp, toolkit, archive, state, log, output, exported, pathFile, pack, ok, command, receipt, plan,
     mise: join(temp, 'mise/bin/mise'),
   };
 }
 
-test('Node-only restore prepares pnpm and exports the toolkit without a Python pin or PATH update', t => {
+test('a toolkit that declares no Python restores Node and pnpm without a Python pin or PATH update', t => {
   const f = fixture(t);
   f.pack();
   f.ok('unpack');
-  f.ok('plan', {INPUT_PYTHON: 'false'});
-  assert.equal(f.receipt(f.output).python, 'false');
-  assert.match(f.receipt(f.output).prefix, /^agents-toolkit-node-Linux-X64-[0-9a-f]{24}-$/u);
+  const {python, prefix} = f.plan();
+  assert.equal(python, 'false');
+  assert.match(prefix, /^agents-toolkit-Linux-X64-[0-9a-f]{24}-$/u);
   file(f.temp, 'mise/bin/mise', miseScript, 0o755);
   f.ok('node');
   f.ok('export');
@@ -114,24 +119,65 @@ test('Node-only restore prepares pnpm and exports the toolkit without a Python p
     [['install', `node@${nodeVersion}`], ['where', `node@${nodeVersion}`], ['where', `node@${nodeVersion}`]]);
 });
 
-test('legacy restore retains its cache key and picks the latest matching installed Python patch', t => {
+test('a declared Python is read from its version source and uses the newest matching installed patch', t => {
   const f = fixture(t);
-  f.pack({python: '3.14'});
-  f.ok('unpack');
-  f.ok('plan');
-  const digest = createHash('sha256');
-  for (const name of ['.node-version', '.python-version', 'package.json', versions]) {
-    const content = name === 'package.json' ? 'pnpm@10.1.0' : readFileSync(join(f.toolkit, name), 'utf8');
-    digest.update(`${name}\0${content}\0`);
-  }
-  assert.deepEqual(f.receipt(f.output), {
-    prefix: `agents-toolkit-Linux-X64-${digest.digest('hex').slice(0, 24)}-`, restore: 'true', save: 'false', python: 'true',
+  f.pack({
+    runtimes: {additional_runtimes: [pythonRuntime]},
+    files: {[pythonRuntime.version_source]: '3.14\n', '.python-version': '3.13\n'},
   });
+  f.ok('unpack');
+  assert.equal(f.plan().python, 'true');
   file(f.temp, 'mise/bin/mise', miseScript, 0o755);
   f.ok('python');
   assert.equal(f.receipt(f.output).patch, '3.14.10');
   assert.deepEqual(readFileSync(f.log, 'utf8').trim().split('\n').map(JSON.parse),
     [['ls', '--installed', 'python', '--json'], ['where', 'python@3.14.10']]);
+});
+
+test('malformed runtime declarations identify the toolkit repository file', t => {
+  const f = fixture(t);
+  f.pack();
+  f.ok('unpack');
+  for (const [declaration, diagnostic] of [
+    [{}, /\.repository\.json has an invalid runtime/u],
+    [{runtime: nodeRuntime, additional_runtimes: [null]}, /\.repository\.json has an invalid runtime/u],
+    [{runtime: nodeRuntime, additional_runtimes: [{kind: 'python'}]}, /\.repository\.json declares Python without a version_source/u],
+  ]) {
+    file(f.toolkit, '.repository.json', JSON.stringify(declaration));
+    const result = f.command('plan');
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, diagnostic);
+  }
+});
+
+test('the cache prefix follows the Node, pnpm, and declared Python pins and ignores an undeclared Python version file', t => {
+  const f = fixture(t);
+  f.pack();
+  f.ok('unpack');
+  const undeclared = f.plan();
+  file(f.toolkit, '.python-version', '3.14\n');
+  file(f.toolkit, 'package.json', JSON.stringify({packageManager: 'pnpm@10.1.0', scripts: {build: 'true'}}));
+  assert.deepEqual(f.plan(), undeclared);
+  assert.equal(undeclared.python, 'false');
+
+  file(f.toolkit, pythonRuntime.version_source, '3.14\n');
+  file(f.toolkit, '.repository.json', JSON.stringify({runtime: pythonRuntime, additional_runtimes: [nodeRuntime]}));
+  const declared = f.plan();
+  assert.equal(declared.python, 'true');
+  assert.match(declared.prefix, /^agents-toolkit-Linux-X64-[0-9a-f]{24}-$/u);
+  assert.notEqual(declared.prefix, undeclared.prefix);
+  assert.deepEqual(f.plan({INPUT_PYTHON: 'false'}), undeclared);
+  const prefixes = [undeclared.prefix, declared.prefix];
+  for (const [name, data] of [
+    [pythonRuntime.version_source, '3.15\n'],
+    ['.node-version', '26.2.0\n'],
+    ['package.json', JSON.stringify({packageManager: 'pnpm@10.2.0'})],
+  ]) {
+    file(f.toolkit, name, data);
+    const {prefix} = f.plan();
+    assert.equal(prefixes.includes(prefix), false, `${name} did not change the cache prefix`);
+    prefixes.push(prefix);
+  }
 });
 
 test('runtime cache saves only on hosted schedules and default-branch pushes when enabled', t => {
@@ -147,8 +193,7 @@ test('runtime cache saves only on hosted schedules and default-branch pushes whe
     [{GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/heads/feature'}, ['true', 'false']],
   ];
   for (const [env, expected] of cases) {
-    f.ok('plan', {INPUT_PYTHON: 'false', INPUT_SAVE: 'true', ...env});
-    const {restore, save} = f.receipt(f.output);
+    const {restore, save} = f.plan({INPUT_SAVE: 'true', ...env});
     assert.deepEqual([restore, save], expected, JSON.stringify(env));
   }
 });
@@ -164,24 +209,31 @@ test('restore refuses a missing artifact or malformed revision stamp', t => {
   assert.match(malformed.stderr, /candidate-revision holding one 40-hex commit/u);
 });
 
-test('a mise download must match the toolkit checksum before installation', async t => {
+test('a mise download must match its pinned checksum before installation', async t => {
   const f = fixture(t);
-  f.pack();
-  f.ok('unpack');
+  const sha256 = createHash('sha256').update(miseScript).digest('hex');
+  const pin = {version: '1.2.3', assets: {[`${process.platform}-${process.arch}`]: {name: 'fixture-asset', sha256}}};
   const savedTemp = process.env.RUNNER_TEMP;
   process.env.RUNNER_TEMP = f.temp;
   try {
-    await assert.rejects(installMise(async () => new Response('changed binary')), /does not match the checksum/u);
+    await assert.rejects(installMise(async () => new Response('changed binary'), pin), /does not match its pinned checksum/u);
     assert.equal(existsSync(f.mise), false);
     await installMise(async url => {
-      assert.equal(url, 'https://github.com/jdx/mise/releases/download/v2026.9.15/mise-v2026.9.15-linux-x64');
+      assert.equal(url, 'https://github.com/jdx/mise/releases/download/v1.2.3/mise-v1.2.3-fixture-asset');
       return new Response(miseScript);
-    });
+    }, pin);
     assert.equal(readFileSync(f.mise, 'utf8'), miseScript);
   } finally {
     if (savedTemp === undefined) delete process.env.RUNNER_TEMP;
     else process.env.RUNNER_TEMP = savedTemp;
   }
+});
+
+test('mise rejects an unsupported platform before downloading', async () => {
+  const download = () => assert.fail('download attempted for an unsupported platform');
+  await assert.rejects(installMise(download, {version: '1.2.3', assets: {}}), {
+    message: `agents-toolkit pins no mise download for ${process.platform}-${process.arch}`,
+  });
 });
 
 test('host linking recognizes mounted and symlinked host directories and rejects an escaping toolkit link', t => {

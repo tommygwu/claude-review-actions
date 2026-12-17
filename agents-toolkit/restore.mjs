@@ -3,7 +3,14 @@ import {accessSync, constants, existsSync, lstatSync, mkdirSync, mkdtempSync, re
 import {dirname, isAbsolute, join, relative, resolve} from 'node:path';
 import {append, cli, environment, flag, run} from '../lib/action-runtime.mjs';
 
-const versions = '.github/actions/mise-python/runtime-versions.sh';
+const misePin = {
+  version: '2026.9.15',
+  assets: {
+    'linux-x64': {name: 'linux-x64', sha256: '09ea631d6f3e7031d63606a0892dc4c796f9fb57f493bc45937f9f7113c88216'},
+    'linux-arm64': {name: 'linux-arm64', sha256: '385e61f3e76a6781795eea541c45bba4cab32d137b84d961fa97f15cb4521156'},
+    'darwin-arm64': {name: 'macos-arm64', sha256: 'ec1edd2d2644e737a3aef3eb549fcac02b42236827787e7183d9a9fe11583c97'},
+  },
+};
 const releases = 'https://github.com/jdx/mise/releases/download';
 const versionPattern = /^[0-9]+\.[0-9]+\.[0-9]+$/u;
 
@@ -13,7 +20,32 @@ const archive = () => join(temp(), 'agents-toolkit.tar');
 const mise = () => join(temp(), 'mise', 'bin', 'mise');
 const readText = path => readFileSync(path, 'utf8');
 const githubHosted = () => process.env.RUNNER_ENVIRONMENT === 'github-hosted';
-const includePython = () => flag('INPUT_PYTHON', 'true');
+
+function readToolkit(name) {
+  const path = join(toolkit(), name);
+  if (!existsSync(path)) throw new Error(`the toolkit has no ${name}`);
+  return readText(path);
+}
+
+function readToolkitJson(name) {
+  const content = readToolkit(name);
+  try { return JSON.parse(content); } catch { throw new Error(`the toolkit ${name} is not valid JSON`); }
+}
+
+function declaredPython() {
+  const declaration = readToolkitJson('.repository.json');
+  const runtime = declaration?.runtime;
+  const additional = declaration?.additional_runtimes ?? [];
+  if (typeof runtime?.kind !== 'string' || !Array.isArray(additional) ||
+      additional.some(entry => typeof entry?.kind !== 'string')) {
+    throw new Error('the toolkit .repository.json has an invalid runtime or additional_runtimes declaration');
+  }
+  const python = [runtime, ...additional].find(({kind}) => kind === 'python');
+  if (python && (typeof python.version_source !== 'string' || !python.version_source.trim())) {
+    throw new Error('the toolkit .repository.json declares Python without a version_source');
+  }
+  return python;
+}
 
 function unpack() {
   if (!existsSync(archive())) {
@@ -31,53 +63,33 @@ function unpack() {
   console.log(`Agents toolkit revision: ${content.trim()}`);
 }
 
-export function pinDigest(root, python) {
-  const files = ['.node-version', ...(python ? ['.python-version'] : []), 'package.json', versions];
-  const digest = createHash('sha256');
-  for (const name of files) {
-    const path = join(root, name);
-    if (!existsSync(path)) throw new Error(`the toolkit has no ${name}`);
-    let content = readFileSync(path);
-    if (name === 'package.json') {
-      let manifest;
-      try { manifest = JSON.parse(content); } catch { throw new Error('the toolkit package.json is not valid JSON'); }
-      if (typeof manifest?.packageManager !== 'string' || !manifest.packageManager) throw new Error('the toolkit package.json has no packageManager');
-      content = manifest.packageManager;
-    }
-    digest.update(name + '\0').update(content).update('\0');
-  }
-  return digest.digest('hex').slice(0, 24);
+function pinDigest(python) {
+  const {packageManager} = readToolkitJson('package.json');
+  if (typeof packageManager !== 'string' || !packageManager) throw new Error('the toolkit package.json has no packageManager');
+  const pins = {node: readToolkit('.node-version'), packageManager, mise: misePin};
+  if (python) pins.python = readToolkit(python.version_source);
+  return createHash('sha256').update(JSON.stringify(pins)).digest('hex').slice(0, 24);
 }
 
 function plan() {
-  const python = includePython();
+  const python = flag('INPUT_PYTHON', 'true') ? declaredPython() : undefined;
   const cache = flag('INPUT_CACHE', 'true');
   const saving = flag('INPUT_SAVE', 'false');
-  const family = python ? 'agents-toolkit' : 'agents-toolkit-node';
-  const prefix = `${family}-${environment('RUNNER_OS')}-${environment('RUNNER_ARCH')}-${pinDigest(toolkit(), python)}-`;
+  const prefix = `agents-toolkit-${environment('RUNNER_OS')}-${environment('RUNNER_ARCH')}-${pinDigest(python)}-`;
   const restore = cache && githubHosted();
   const trusted = process.env.GITHUB_EVENT_NAME === 'schedule' ||
     (process.env.GITHUB_EVENT_NAME === 'push' && Boolean(process.env.DEFAULT_BRANCH) &&
       process.env.GITHUB_REF === `refs/heads/${process.env.DEFAULT_BRANCH}`);
   const save = restore && saving && trusted;
-  append('GITHUB_OUTPUT', {prefix, restore, save, python});
+  append('GITHUB_OUTPUT', {prefix, restore, save, python: Boolean(python)});
   console.log(`Runtime cache: prefix ${prefix}, restore ${restore}, save ${save}`);
 }
 
-function miseRelease() {
-  const script = join(toolkit(), versions);
-  const values = run('bash', ['-c', 'set -e; source "$1"; printf "%s\\n%s\\n%s\\n" "$CI_MISE_VERSION" "$CI_MISE_ASSET" "$CI_MISE_SHA256"', 'runtime-versions', script],
-    {diagnostic: `${versions} lists no mise download for this platform: bash`}).stdout.trimEnd().split('\n');
-  const [version, asset, checksum] = values;
-  if (values.length !== 3 || !versionPattern.test(version) || !/^[a-z0-9-]+$/u.test(asset) || !/^[0-9a-f]{64}$/u.test(checksum)) {
-    throw new Error(`${versions} lists an invalid mise download`);
-  }
-  return {version, asset, checksum};
-}
-
-export async function installMise(download = fetch) {
-  const {version, asset, checksum} = miseRelease();
-  const url = `${releases}/v${version}/mise-v${version}-${asset}`;
+export async function installMise(download = fetch, {version, assets} = misePin) {
+  const platform = `${process.platform}-${process.arch}`;
+  const asset = assets[platform];
+  if (!asset) throw new Error(`agents-toolkit pins no mise download for ${platform}`);
+  const url = `${releases}/v${version}/mise-v${version}-${asset.name}`;
   let content;
   try {
     const response = await download(url, {signal: AbortSignal.timeout(120_000)});
@@ -86,8 +98,8 @@ export async function installMise(download = fetch) {
   } catch (error) {
     throw new Error(`cannot download ${url}: ${error.message}`);
   }
-  if (createHash('sha256').update(content).digest('hex') !== checksum) {
-    throw new Error(`mise ${version} ${asset} does not match the checksum in ${versions}`);
+  if (createHash('sha256').update(content).digest('hex') !== asset.sha256) {
+    throw new Error(`mise ${version} ${asset.name} does not match its pinned checksum`);
   }
   const target = mise();
   mkdirSync(dirname(target), {recursive: true});
@@ -99,7 +111,7 @@ export async function installMise(download = fetch) {
   } finally {
     rmSync(staging, {force: true, recursive: true});
   }
-  console.log(`Installed mise ${version} (${asset}) at ${target}`);
+  console.log(`Installed mise ${version} (${asset.name}) at ${target}`);
 }
 
 function runMise(args, {offline = false, timeout = 120_000} = {}) {
@@ -109,7 +121,7 @@ function runMise(args, {offline = false, timeout = 120_000} = {}) {
 }
 
 function nodePin() {
-  const pin = readText(join(toolkit(), '.node-version')).trim().replace(/^v/u, '');
+  const pin = readToolkit('.node-version').trim().replace(/^v/u, '');
   if (!versionPattern.test(pin)) throw new Error('the toolkit .node-version must hold one exact version');
   return pin;
 }
@@ -153,8 +165,11 @@ function installedPatches(pin) {
 }
 
 function provisionPython() {
-  const pin = readText(join(toolkit(), '.python-version')).trim();
-  if (!/^\d+\.\d+$/u.test(pin)) throw new Error('the toolkit .python-version must hold a MAJOR.MINOR series');
+  const python = declaredPython();
+  if (!python) throw new Error('the toolkit .repository.json does not declare Python');
+  const source = python.version_source;
+  const pin = readToolkit(source).trim();
+  if (!/^\d+\.\d+$/u.test(pin)) throw new Error(`the toolkit ${source} must hold a MAJOR.MINOR series`);
   const saving = flag('CACHE_SAVE', 'false');
   let patches = installedPatches(pin);
   if (!patches.length || saving || !githubHosted()) {
