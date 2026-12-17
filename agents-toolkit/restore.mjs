@@ -33,8 +33,18 @@ function readToolkitJson(name) {
 }
 
 function declaredPython() {
-  const {runtime, additional_runtimes: additional = []} = readToolkitJson('.repository.json');
-  return [runtime, ...additional].find(({kind}) => kind === 'python');
+  const declaration = readToolkitJson('.repository.json');
+  const runtime = declaration?.runtime;
+  const additional = declaration?.additional_runtimes ?? [];
+  if (typeof runtime?.kind !== 'string' || !Array.isArray(additional) ||
+      additional.some(entry => typeof entry?.kind !== 'string')) {
+    throw new Error('the toolkit .repository.json has an invalid runtime or additional_runtimes declaration');
+  }
+  const python = [runtime, ...additional].find(({kind}) => kind === 'python');
+  if (python && (typeof python.version_source !== 'string' || !python.version_source.trim())) {
+    throw new Error('the toolkit .repository.json declares Python without a version_source');
+  }
+  return python;
 }
 
 function unpack() {
@@ -155,7 +165,9 @@ function installedPatches(pin) {
 }
 
 function provisionPython() {
-  const {version_source: source} = declaredPython();
+  const python = declaredPython();
+  if (!python) throw new Error('the toolkit .repository.json does not declare Python');
+  const source = python.version_source;
   const pin = readToolkit(source).trim();
   if (!/^\d+\.\d+$/u.test(pin)) throw new Error(`the toolkit ${source} must hold a MAJOR.MINOR series`);
   const saving = flag('CACHE_SAVE', 'false');

@@ -133,6 +133,22 @@ test('a declared Python is read from its version source and uses the newest matc
     [['ls', '--installed', 'python', '--json'], ['where', 'python@3.14.10']]);
 });
 
+test('malformed runtime declarations identify the toolkit repository file', t => {
+  const f = fixture(t);
+  f.pack();
+  f.ok('unpack');
+  for (const [declaration, diagnostic] of [
+    [{}, /\.repository\.json has an invalid runtime/u],
+    [{runtime: nodeRuntime, additional_runtimes: [null]}, /\.repository\.json has an invalid runtime/u],
+    [{runtime: nodeRuntime, additional_runtimes: [{kind: 'python'}]}, /\.repository\.json declares Python without a version_source/u],
+  ]) {
+    file(f.toolkit, '.repository.json', JSON.stringify(declaration));
+    const result = f.command('plan');
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, diagnostic);
+  }
+});
+
 test('the cache prefix follows the Node, pnpm, and declared Python pins and ignores an undeclared Python version file', t => {
   const f = fixture(t);
   f.pack();
@@ -207,6 +223,13 @@ test('a mise download must match its pinned checksum before installation', async
     if (savedTemp === undefined) delete process.env.RUNNER_TEMP;
     else process.env.RUNNER_TEMP = savedTemp;
   }
+});
+
+test('mise rejects an unsupported platform before downloading', async () => {
+  const download = () => assert.fail('download attempted for an unsupported platform');
+  await assert.rejects(installMise(download, {version: '1.2.3', assets: {}}), {
+    message: `agents-toolkit pins no mise download for ${process.platform}-${process.arch}`,
+  });
 });
 
 test('host linking recognizes mounted and symlinked host directories and rejects an escaping toolkit link', t => {
