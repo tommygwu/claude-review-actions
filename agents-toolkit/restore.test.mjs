@@ -67,6 +67,7 @@ function fixture(t) {
     GITHUB_OUTPUT: output, GITHUB_ENV: exported, GITHUB_PATH: pathFile, INPUT_CACHE: 'true', INPUT_SAVE: 'false',
     CACHE_SAVE: 'false', MISE_LOG: log, MISE_FIXTURE: state,
   };
+  delete env.INPUT_PYTHON;
   function command(name, options) {
     return spawnSync(process.execPath, [entry, name], {env: {...env, ...options}, encoding: 'utf8', timeout: 15_000});
   }
@@ -163,6 +164,7 @@ test('the cache prefix follows the Node, pnpm, and declared Python pins and igno
   file(f.toolkit, '.repository.json', JSON.stringify({runtime: pythonRuntime, additional_runtimes: [nodeRuntime]}));
   const declared = f.plan();
   assert.equal(declared.python, 'true');
+  assert.match(declared.prefix, /^agents-toolkit-Linux-X64-[0-9a-f]{24}-$/u);
   assert.notEqual(declared.prefix, undeclared.prefix);
   assert.deepEqual(f.plan({INPUT_PYTHON: 'false'}), undeclared);
   const prefixes = [undeclared.prefix, declared.prefix];
