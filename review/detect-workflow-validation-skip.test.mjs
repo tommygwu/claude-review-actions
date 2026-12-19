@@ -132,6 +132,15 @@ describe("annotationFor", () => {
 });
 
 describe("review/action.yml wiring", () => {
+  it("passes the actor step's allow list to the reviewer after running the actor check", () => {
+    const actionYml = readFileSync(path.join(HERE, "action.yml"), "utf8");
+    const steps = actionYml.split(/^    - id: /m);
+    const actor = steps.findIndex((step) => step.startsWith("actor\n"));
+    const review = steps.findIndex((step) => step.startsWith("review\n"));
+    assert.ok(actor > 0 && review > actor, "the actor check must run before the reviewer");
+    assert.match(steps[review], /^\s+allowed_bots: \$\{\{ steps\.actor\.outputs\.allowed_bots \}\}$/m);
+  });
+
   it("gates the skip check on a missing conclusion so a normal run never reaches it", () => {
     const actionYml = readFileSync(path.join(HERE, "action.yml"), "utf8");
     assert.match(
