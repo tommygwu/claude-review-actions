@@ -13,8 +13,6 @@ const entry = fileURLToPath(new URL('./restore.mjs', import.meta.url));
 const revision = 'a'.repeat(40);
 const corepack = 'skills/repo-runtime/scripts/ensure-corepack.sh';
 const nodeVersion = '26.1.0';
-const nodeRuntime = {kind: 'node', version_source: '.node-version'};
-const pythonRuntime = {kind: 'python', version_source: 'tools/python-series'};
 
 function file(root, name, data, mode) {
   const path = join(root, name);
@@ -24,7 +22,7 @@ function file(root, name, data, mode) {
 }
 
 const miseScript = `#!${process.execPath}
-const {appendFileSync, mkdirSync, readFileSync, writeFileSync} = require('node:fs');
+const {appendFileSync, mkdirSync, writeFileSync} = require('node:fs');
 const {join} = require('node:path');
 const args = process.argv.slice(2);
 const [command, spec] = args;
@@ -34,15 +32,8 @@ if (command === 'install' && spec.startsWith('node@')) {
   const bin = join(process.env.MISE_FIXTURE, spec, 'bin');
   mkdirSync(bin, {recursive: true});
   writeFileSync(join(bin, 'node'), '#!/bin/sh\\nprintf "%s\\\\n" "v' + version + '"\\n', {mode: 0o755});
-} else if (command === 'ls') {
-  console.log(JSON.stringify(['3.13.20', '3.14.9', '3.14.10'].map(version => ({version}))));
-} else if (command === 'where') {
-  const prefix = join(process.env.MISE_FIXTURE, spec);
-  if (spec.startsWith('python@')) {
-    mkdirSync(join(prefix, 'bin'), {recursive: true});
-    writeFileSync(join(prefix, 'bin', 'python3.14'), '#!/bin/sh\\nexit 0\\n', {mode: 0o755});
-  }
-  console.log(prefix);
+} else if (command === 'where' && spec.startsWith('node@')) {
+  console.log(join(process.env.MISE_FIXTURE, spec));
 } else {
   process.exitCode = 1;
 }
@@ -65,9 +56,8 @@ function fixture(t) {
     ...process.env, RUNNER_TEMP: temp, RUNNER_OS: 'Linux', RUNNER_ARCH: 'X64', RUNNER_ENVIRONMENT: 'github-hosted',
     GITHUB_EVENT_NAME: 'pull_request', GITHUB_REF: 'refs/pull/1/merge', DEFAULT_BRANCH: 'main',
     GITHUB_OUTPUT: output, GITHUB_ENV: exported, GITHUB_PATH: pathFile, INPUT_CACHE: 'true', INPUT_SAVE: 'false',
-    CACHE_SAVE: 'false', MISE_LOG: log, MISE_FIXTURE: state,
+    MISE_LOG: log, MISE_FIXTURE: state,
   };
-  delete env.INPUT_PYTHON;
   function command(name, options) {
     return spawnSync(process.execPath, [entry, name], {env: {...env, ...options}, encoding: 'utf8', timeout: 15_000});
   }
@@ -76,11 +66,10 @@ function fixture(t) {
     assert.equal(result.status, 0, result.stderr || String(result.error));
     return result.stdout;
   }
-  const pack = ({runtimes = {}, files = {}, stamp = revision} = {}) => {
+  const pack = ({files = {}, stamp = revision} = {}) => {
     file(staging, '.candidate-revision', stamp + '\n');
     file(staging, '.node-version', nodeVersion + '\n');
     file(staging, 'package.json', JSON.stringify({packageManager: 'pnpm@10.1.0'}));
-    file(staging, '.repository.json', JSON.stringify({runtime: nodeRuntime, ...runtimes}));
     file(staging, corepack, '#!/bin/sh\nset -eu\nprintf "#!/bin/sh\\nexit 0\\n" > "$1/bin/pnpm"\nchmod +x "$1/bin/pnpm"\n', 0o755);
     for (const [name, data] of Object.entries(files)) file(staging, name, data);
     execFileSync('tar', ['-cf', archive, '-C', staging, '.']);
@@ -90,6 +79,7 @@ function fixture(t) {
     return [line.slice(0, separator), line.slice(separator + 1)];
   }));
   const plan = options => {
+    rmSync(output, {force: true});
     ok('plan', options);
     return receipt(output);
   };
@@ -99,13 +89,19 @@ function fixture(t) {
   };
 }
 
-test('a toolkit that declares no Python restores Node and pnpm without a Python pin or PATH update', t => {
+test('restore plans a Node-only cache key without .repository.json and provisions Node without installing Python or updating PATH', t => {
   const f = fixture(t);
   f.pack();
   f.ok('unpack');
-  const {python, prefix} = f.plan();
-  assert.equal(python, 'false');
-  assert.match(prefix, /^agents-toolkit-Linux-X64-[0-9a-f]{24}-$/u);
+  const planned = f.plan();
+  assert.match(planned.key, /^agents-toolkit-Linux-X64-[0-9a-f]{24}$/u);
+  assert.deepEqual(planned, {key: planned.key, restore: 'true', save: 'false'});
+  file(f.toolkit, '.repository.json', JSON.stringify({
+    runtime: {kind: 'python', version_source: 'tools/python-series'},
+    additional_runtimes: [{kind: 'node', version_source: '.node-version'}],
+  }));
+  file(f.toolkit, 'tools/python-series', '3.14\n');
+  file(f.toolkit, '.python-version', '3.13\n');
   file(f.temp, 'mise/bin/mise', miseScript, 0o755);
   f.ok('node');
   f.ok('export');
@@ -119,65 +115,43 @@ test('a toolkit that declares no Python restores Node and pnpm without a Python 
     [['install', `node@${nodeVersion}`], ['where', `node@${nodeVersion}`], ['where', `node@${nodeVersion}`]]);
 });
 
-test('a declared Python is read from its version source and uses the newest matching installed patch', t => {
-  const f = fixture(t);
-  f.pack({
-    runtimes: {additional_runtimes: [pythonRuntime]},
-    files: {[pythonRuntime.version_source]: '3.14\n', '.python-version': '3.13\n'},
-  });
-  f.ok('unpack');
-  assert.equal(f.plan().python, 'true');
-  file(f.temp, 'mise/bin/mise', miseScript, 0o755);
-  f.ok('python');
-  assert.equal(f.receipt(f.output).patch, '3.14.10');
-  assert.deepEqual(readFileSync(f.log, 'utf8').trim().split('\n').map(JSON.parse),
-    [['ls', '--installed', 'python', '--json'], ['where', 'python@3.14.10']]);
-});
-
-test('malformed runtime declarations identify the toolkit repository file', t => {
+test('the cache key follows Node, pnpm, OS, and arch pins, ignores Python files and .repository.json, and rejects the python subcommand', t => {
   const f = fixture(t);
   f.pack();
   f.ok('unpack');
-  for (const [declaration, diagnostic] of [
-    [{}, /\.repository\.json has an invalid runtime/u],
-    [{runtime: nodeRuntime, additional_runtimes: [null]}, /\.repository\.json has an invalid runtime/u],
-    [{runtime: nodeRuntime, additional_runtimes: [{kind: 'python'}]}, /\.repository\.json declares Python without a version_source/u],
-  ]) {
-    file(f.toolkit, '.repository.json', JSON.stringify(declaration));
-    const result = f.command('plan');
-    assert.equal(result.status, 1);
-    assert.match(result.stderr, diagnostic);
-  }
-});
+  const baseline = f.plan();
+  assert.match(baseline.key, /^agents-toolkit-Linux-X64-[0-9a-f]{24}$/u);
 
-test('the cache prefix follows the Node, pnpm, and declared Python pins and ignores an undeclared Python version file', t => {
-  const f = fixture(t);
-  f.pack();
-  f.ok('unpack');
-  const undeclared = f.plan();
   file(f.toolkit, '.python-version', '3.14\n');
+  file(f.toolkit, 'tools/python-series', '3.14\n');
+  file(f.toolkit, '.repository.json', JSON.stringify({
+    runtime: {kind: 'python', version_source: 'tools/python-series'},
+    additional_runtimes: [{kind: 'node', version_source: '.node-version'}],
+  }));
   file(f.toolkit, 'package.json', JSON.stringify({packageManager: 'pnpm@10.1.0', scripts: {build: 'true'}}));
-  assert.deepEqual(f.plan(), undeclared);
-  assert.equal(undeclared.python, 'false');
+  assert.deepEqual(f.plan({INPUT_PYTHON: 'true'}), baseline);
 
-  file(f.toolkit, pythonRuntime.version_source, '3.14\n');
-  file(f.toolkit, '.repository.json', JSON.stringify({runtime: pythonRuntime, additional_runtimes: [nodeRuntime]}));
-  const declared = f.plan();
-  assert.equal(declared.python, 'true');
-  assert.match(declared.prefix, /^agents-toolkit-Linux-X64-[0-9a-f]{24}-$/u);
-  assert.notEqual(declared.prefix, undeclared.prefix);
-  assert.deepEqual(f.plan({INPUT_PYTHON: 'false'}), undeclared);
-  const prefixes = [undeclared.prefix, declared.prefix];
-  for (const [name, data] of [
-    [pythonRuntime.version_source, '3.15\n'],
-    ['.node-version', '26.2.0\n'],
-    ['package.json', JSON.stringify({packageManager: 'pnpm@10.2.0'})],
+  file(f.toolkit, '.repository.json', '{not valid json');
+  assert.deepEqual(f.plan({INPUT_PYTHON: 'false'}), baseline);
+
+  const keys = [baseline.key];
+  for (const [label, apply, options] of [
+    ['.node-version', () => file(f.toolkit, '.node-version', '26.2.0\n')],
+    ['package.json', () => file(f.toolkit, 'package.json', JSON.stringify({packageManager: 'pnpm@10.2.0'}))],
+    ['RUNNER_OS', () => {}, {RUNNER_OS: 'macOS'}],
+    ['RUNNER_ARCH', () => {}, {RUNNER_ARCH: 'ARM64'}],
   ]) {
-    file(f.toolkit, name, data);
-    const {prefix} = f.plan();
-    assert.equal(prefixes.includes(prefix), false, `${name} did not change the cache prefix`);
-    prefixes.push(prefix);
+    apply();
+    const {key} = f.plan(options);
+    assert.match(key, /^agents-toolkit-[^-]+-[^-]+-[0-9a-f]{24}$/u);
+    assert.equal(keys.includes(key), false, `${label} did not change the cache key`);
+    keys.push(key);
   }
+
+  const removed = f.command('python');
+  assert.equal(removed.status, 2);
+  assert.match(removed.stderr, /^usage: agents-toolkit \{/u);
+  assert.doesNotMatch(removed.stderr, /\bpython\b/u);
 });
 
 test('runtime cache saves only on hosted schedules and default-branch pushes when enabled', t => {
