@@ -40,17 +40,24 @@ jobs:
           path: agents
           persist-credentials: false
           ssh-key: ${{ secrets.AGENTS_PACKAGE_DEPLOY_KEY }}
+          sparse-checkout: |
+            packages/openclaw-host/src
+            skills/needs-answer-contract/scripts
+            skills/notion/scripts
+            skills/notion/src
+            skills/notion-task/scripts
+            skills/repository/src
+            skills/resolve-host/references
+            skills/resolve-host/scripts
+            skills/source-ledger/scripts
+            skills/telemetry-store/scripts
+            skills/worker-runtime/scripts
 
       - name: Select declared Node runtime
         uses: actions/setup-node@v7
         with:
           node-version-file: agents/.node-version
           package-manager-cache: false
-
-      - name: Install locked writer dependencies
-        run: |
-          bash agents/skills/repo-runtime/scripts/ensure-corepack.sh "$(dirname "$(dirname "$(command -v node)")")"
-          bash agents/skills/repository/action.sh install-dependencies
 
       - name: Clear prior CI status for current head
         run: node agents/packages/openclaw-host/src/notion-ci-status.ts initialize
@@ -78,17 +85,24 @@ jobs:
           path: agents
           persist-credentials: false
           ssh-key: ${{ secrets.AGENTS_PACKAGE_DEPLOY_KEY }}
+          sparse-checkout: |
+            packages/openclaw-host/src
+            skills/needs-answer-contract/scripts
+            skills/notion/scripts
+            skills/notion/src
+            skills/notion-task/scripts
+            skills/repository/src
+            skills/resolve-host/references
+            skills/resolve-host/scripts
+            skills/source-ledger/scripts
+            skills/telemetry-store/scripts
+            skills/worker-runtime/scripts
 
       - name: Select declared Node runtime
         uses: actions/setup-node@v7
         with:
           node-version-file: agents/.node-version
           package-manager-cache: false
-
-      - name: Install locked writer dependencies
-        run: |
-          bash agents/skills/repo-runtime/scripts/ensure-corepack.sh "$(dirname "$(dirname "$(command -v node)")")"
-          bash agents/skills/repository/action.sh install-dependencies
 
       - name: Write CI status for current head
         run: node agents/packages/openclaw-host/src/notion-ci-status.ts complete

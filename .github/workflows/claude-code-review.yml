@@ -21,20 +21,28 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  detect-review-workflow:
+  # The job name `claude-review` and the step name `Verify a review comment was
+  # posted` are the marker transport invariant: `gh run view --log-failed`
+  # attributes a composite action's output to the CALLING step, so downstream
+  # automation finds CLAUDE_REVIEW_FAILURE_CLASS by that job/step pair. Do not
+  # rename either.
+  claude-review:
     if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
-    outputs:
-      claude-code-review-workflow-changed: ${{ steps.detect.outputs.claude-code-review-workflow-changed }}
+      pull-requests: write   # required to post the review comment via gh pr comment
+      issues: read
+      id-token: write
+
     steps:
-      - uses: actions/checkout@v7
+      - name: Checkout repository
+        uses: actions/checkout@v7
         with:
-          # Only reads commits/trees (git diff --name-only, merge-base), so
-          # history skips blob content.
+          # Full clone: the reviewer's allowed tools include git log/blame/diff
+          # over history, which read old file contents.
           fetch-depth: 0
-          filter: blob:none
+          ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
 
       - name: Detect workflow changes
@@ -57,37 +65,14 @@ jobs:
           fi
           echo "claude-code-review-workflow-changed=$changed" >> "$GITHUB_OUTPUT"
 
-  # The job name `claude-review` and the step name `Verify a review comment was
-  # posted` are the marker transport invariant: `gh run view --log-failed`
-  # attributes a composite action's output to the CALLING step, so downstream
-  # automation finds CLAUDE_REVIEW_FAILURE_CLASS by that job/step pair. Do not
-  # rename either.
-  claude-review:
-    needs: detect-review-workflow
-    if: ${{ !github.event.pull_request.draft && needs.detect-review-workflow.outputs.claude-code-review-workflow-changed != 'true' }}
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      pull-requests: write   # required to post the review comment via gh pr comment
-      issues: read
-      id-token: write
-
-    steps:
       - name: Record review start time
         id: review-start
+        if: ${{ steps.detect.outputs.claude-code-review-workflow-changed == 'false' }}
         run: echo "ts=$(date -u +%s)" >> "$GITHUB_OUTPUT"
-
-      - name: Checkout repository
-        uses: actions/checkout@v7
-        with:
-          # Full clone: the reviewer's allowed tools include git log/blame/diff
-          # over history, which read old file contents.
-          fetch-depth: 0
-          ref: ${{ github.event.pull_request.head.sha }}
-          persist-credentials: false
 
       - name: Read the current PR body
         id: pr-body
+        if: ${{ steps.detect.outputs.claude-code-review-workflow-changed == 'false' }}
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
@@ -109,7 +94,7 @@ jobs:
 
       - name: Extract the review objective
         id: objective
-        if: steps.pr-body.outcome == 'success'
+        if: ${{ steps.detect.outputs.claude-code-review-workflow-changed == 'false' && steps.pr-body.outcome == 'success' }}
         continue-on-error: true
         uses: tommygwu/claude-review-actions/objective-context@v1
         with:
@@ -117,6 +102,7 @@ jobs:
 
       - name: Run Claude Code Review
         id: claude-review
+        if: ${{ steps.detect.outputs.claude-code-review-workflow-changed == 'false' }}
         # The verify step owns the job's only red condition; the review step's
         # raw outcome feeds it.
         continue-on-error: true
@@ -218,7 +204,7 @@ jobs:
         # The shared action verifies, classifies, keeps the transcript, and
         # reports. Never set `continue-on-error` here: it drops the
         # CLAUDE_REVIEW_FAILURE_CLASS marker from `--log-failed`.
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.detect.outcome == 'success' && steps.detect.outputs.claude-code-review-workflow-changed == 'false' }}
         uses: tommygwu/claude-review-actions/verify-claude-review@v1
         with:
           execution_file: ${{ steps.claude-review.outputs.execution_file }}

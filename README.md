@@ -417,7 +417,7 @@ It refuses on a runner that is not GitHub-hosted when that runner can reach a ho
 
 Give the job `contents: read` and `actions: read`, make it need every other job, and run it with `if: ${{ !cancelled() }}`.
 Pass `needs: ${{ toJSON(needs) }}`, because a composite action cannot read the `needs` context.
-The step checks out agents `main` with the read key and `persist-credentials: false`. It [sets up this repository's pinned Node](#post-merge-cadence) and uses agents' `install-dependencies` to install the census writer's locked dependencies without running package install scripts. It leaves any Python setup, including `UV_PYTHON`, to the calling job.
+The step sparsely checks out the census writer from agents `main` with the read key and `persist-credentials: false`, then [sets up this repository's pinned Node](#post-merge-cadence) without installing Node dependencies. It leaves any Python setup, including `UV_PYTHON`, to the calling job.
 
 It reads every page of this attempt's jobs.
 A job whose run or head commit differs from this run, or whose attempt is above this attempt, fails the step.
