@@ -55,6 +55,8 @@ runs:
         path: .agents-census
         ssh-key: ${{ inputs.deploy-key }}
         persist-credentials: false
+        sparse-checkout: |
+          packages/openclaw-host/src
 
     - name: Prepare Node for this action
       id: node
@@ -62,17 +64,6 @@ runs:
       env:
         ACTION_PATH: ${{ github.action_path }}
       run: bash "$ACTION_PATH/../scripts/prepare-action-node.sh"
-
-    - name: Install the census writer's Node dependencies
-      shell: bash
-      working-directory: .agents-census
-      env:
-        ACTION_NODE: ${{ steps.node.outputs.node }}
-      run: |
-        node_bin="${ACTION_NODE%/*}"
-        export PATH="$node_bin:$PATH"
-        bash skills/repo-runtime/scripts/ensure-corepack.sh "${node_bin%/bin}"
-        bash skills/repository/action.sh install-dependencies
 
     - name: Prepare the census folders
       shell: bash
