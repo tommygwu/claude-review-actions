@@ -10,6 +10,7 @@ Change them in the same commit as the behavior they describe; add no per-action 
 | Change comment verification or the failure marker | The README `verify-claude-review` section, its [action.yml](verify-claude-review/action.yml), script, and tests. |
 | Change classification or diagnostics | The README failure-classes section, the [vocabulary](classify-claude-review/failure-classes.json), module, and tests, plus the `verify-claude-review` annotations. |
 | Change run context capture | The README `ci-run-context` section, its [action.yml](.github/actions/ci-run-context/action.yml), capture and extraction modules, schema, fixtures, and tests. |
+| Change the Notion CI status jobs | The README `notion-ci-status-writer` section, the [writer](.github/workflows/notion-ci-status-writer.yml), and its local [caller](.github/workflows/notion-ci-status.yml). |
 | Change post-merge test cadence | The README `post-merge-cadence` section, its [action.yml](.github/actions/post-merge-cadence/action.yml), Node modules, recorded fixtures, and tests, plus validation wiring. |
 | Change the toolkit fetch | The README `agents-toolkit-fetch` section, its [action.yml](agents-toolkit-fetch/action.yml), `fetch.mjs`, and tests, plus the `toolkit-e2e` job. |
 | Change the toolkit restore | The README `agents-toolkit` section, its [action.yml](agents-toolkit/action.yml), `restore.mjs`, and tests, plus the `toolkit-e2e` job. |
@@ -28,7 +29,8 @@ For standalone checks with the pinned Node, run `bash scripts/run-ci-checks.sh`.
 Use `--only node-test`, `--only ci-run-context`, `--only ci-run-context-schema`, `--only post-merge-cadence`, `--only agents-census`, or `--only toolkit-actions` for focused reruns.
 Changed validation selects units from declared inputs; shared tooling changes select all units.
 Public CI runs the plan unit commands without access to the private toolkit; plan units stay keyless.
-Only the `toolkit-e2e` and `toolkit-census` jobs hold the agents read key, and only on same-repository pull requests.
+Only the `toolkit-e2e`, `toolkit-census`, and Notion CI status jobs hold the agents read key.
+The toolkit jobs and the Notion initialize job run only on same-repository pull requests; the Notion complete job runs from `main`.
 This repository is public, so no workflow here uploads agents content: anyone signed in to GitHub can download its artifacts.
 The shared repository command owns toolkit selection.
 The plan owns selection, filtering, and pass replay. The public test suites use the pinned Node without installing dependencies.

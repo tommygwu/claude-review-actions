@@ -1,6 +1,6 @@
 # claude-review-actions
 
-Shared GitHub composite actions for [`anthropics/claude-code-action`](https://github.com/anthropics/claude-code-action) PR reviews, CI cadence, and the agents toolkit that consumer CI borrows.
+Shared GitHub composite actions and one reusable workflow for [`anthropics/claude-code-action`](https://github.com/anthropics/claude-code-action) PR reviews, CI cadence, Notion CI status, and the agents toolkit that consumer CI borrows.
 Each action's `action.yml` owns its inputs and outputs; this guide owns how callers wire them.
 
 | Action | Purpose |
@@ -10,6 +10,7 @@ Each action's `action.yml` owns its inputs and outputs; this guide owns how call
 | [`verify-claude-review`](#verify-claude-review) | Verify the review comment, classify a silent run, keep its transcript, and emit the failure marker. |
 | [`.github/actions/post-merge-cadence`](#post-merge-cadence) | Decide when pull request and post-merge tests run and rerun the newest untested push when due. |
 | [`.github/actions/ci-run-context`](#ci-run-context) | Retain allowlisted event identity independently of job census. |
+| [`.github/workflows/notion-ci-status-writer.yml`](#notion-ci-status-writer) | Reusable workflow that writes the CI result tag on each linked Notion task. |
 | [`agents-toolkit-fetch`](#agents-toolkit-fetch) | Resolve this run's agents revision and archive the toolkit files a profile lists. |
 | [`agents-toolkit`](#agents-toolkit) | Unpack the toolkit in a test job and provision its own Node without changing `PATH`. |
 | [`agents-census`](#agents-census) | Record every job of the run attempt and its result, so a skipped or failed job cannot pass silently. |
@@ -326,6 +327,47 @@ This action [sets up this repository's pinned Node](#post-merge-cadence) and upl
 `context.json` in `ci-run-context-<attempt>`. It has no inputs. The
 [published schema](.github/actions/ci-run-context/run-context.schema.json) defines the record shape.
 It records pull request and parent-run identity where available; it does not upload the event payload.
+
+## notion-ci-status-writer
+
+This reusable workflow writes a pull request's CI result tag on its linked Notion tasks.
+The caller owns the triggers, permissions, and secrets; the workflow owns the jobs.
+Each job checks out and runs only `tommygwu/agents` `main`, never pull request code.
+
+```yaml
+name: Notion CI status
+on:
+  pull_request_target:
+    branches: [main]
+    types: [opened, synchronize, reopened, labeled, ready_for_review]
+  workflow_run:
+    workflows: ['*', '!Notion CI status', '!Claude Code Review', '!Claude Code', '!Companion Merge Check', '!Companion Merge Marker']
+    types: [in_progress, completed]
+permissions:
+  actions: read
+  checks: read
+  contents: read
+  pull-requests: read
+jobs:
+  notion-ci-status:
+    name: Notion
+    uses: tommygwu/claude-review-actions/.github/workflows/notion-ci-status-writer.yml@v1
+    secrets:
+      NOTION_INTEGRATION_TOKEN: ${{ secrets.NOTION_INTEGRATION_TOKEN }}
+      AGENTS_PACKAGE_DEPLOY_KEY: ${{ secrets.AGENTS_PACKAGE_DEPLOY_KEY }}
+```
+
+- Keep the workflow name `Notion CI status` and its `workflow_run` exclusion, so the workflow does not trigger itself.
+- Pass both secrets by name, because `secrets: inherit` does not cross owners. Only `tommygwu/agents` can omit `AGENTS_PACKAGE_DEPLOY_KEY`.
+- Commit the policy file `.github/notion-ci-status.json` on the default branch.
+
+| Job | Runs on |
+|---|---|
+| `initialize-notion-ci-status` | A `pull_request_target` event on a ready pull request. A `labeled` event counts only for `task-linked` or `run-ci-tests`. |
+| `complete-notion-ci-status` | A `workflow_run` event for a `pull_request` run: each completion except a skipped first attempt, and the start of each rerun. |
+
+With `pull_request` in place of `pull_request_target`, the initialize job also requires a same-repository pull request that Dependabot did not open, because other runs get no secrets.
+This repository calls the workflow that way by local path, so a pull request here tests its own initialize job; the complete job always runs from `main`.
 
 ## Agents toolkit
 
