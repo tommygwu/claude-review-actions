@@ -369,6 +369,10 @@ jobs:
 With `pull_request` in place of `pull_request_target`, the initialize job also requires a same-repository pull request that Dependabot did not open, because other runs get no secrets.
 This repository calls the workflow that way by local path, so a pull request here tests its own initialize job; the complete job always runs from `main`.
 
+Both jobs share one concurrency group per source branch in the caller's repository, even if a `workflow_run` payload has no associated pull request.
+`queue: max` keeps up to 100 jobs waiting without canceling the active job, so a late completion does not replace a result already waiting.
+The writer still checks the current head before each write and skips stale heads.
+
 ## Agents toolkit
 
 The agents toolkit is the set of agents-repository scripts and settings that consumer CI borrows.
