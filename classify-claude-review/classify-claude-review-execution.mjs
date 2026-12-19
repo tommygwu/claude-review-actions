@@ -14,6 +14,10 @@ export const FAILURE_CLASSES = Object.freeze([
   // claude-code-action skipped the run because the PR modifies the review
   // workflow. classifyMessages never returns it.
   "workflow-modified",
+  // Marker-derived only: the review action writes a skip marker when a bot
+  // that is not on its allow list triggered the run. classifyMessages never
+  // returns it.
+  "actor-not-allowed",
   "reviewer-errored",
   // Workflow-derived only: verify-claude-review emits never-posted when a
   // completed run left no valid comment. classifyMessages never returns it.
@@ -30,6 +34,9 @@ const USAGE_ASSISTANT_ERRORS = Object.freeze(["rate_limit", "billing_error"]);
 // Written to $RUNNER_TEMP by review/detect-workflow-validation-skip.mjs, which
 // owns the same constant; a parity test keeps the two in step.
 export const SKIP_MARKER_FILENAME = "claude-review-skip.json";
+
+// Marker reasons that name a class. Any other reason keeps startup-failure.
+const MARKER_CLASSES = Object.freeze(["workflow-modified", "actor-not-allowed"]);
 
 function isRecord(value) {
   return typeof value === "object" && value !== null;
@@ -124,7 +131,7 @@ export function classifyExecutionFile({ actionOutcome, fileContent, skipMarker =
   if (typeof fileContent !== "string" || fileContent.trim() === "") {
     // The marker only speaks when no execution output exists, so a stale
     // marker can never override a real run's evidence.
-    return skipMarker?.reason === "workflow-modified" ? "workflow-modified" : "startup-failure";
+    return MARKER_CLASSES.includes(skipMarker?.reason) ? skipMarker.reason : "startup-failure";
   }
 
   let messages;

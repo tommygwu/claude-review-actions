@@ -61,6 +61,8 @@ export const CLASS_ANNOTATIONS = Object.freeze({
     "claude-review posted no review comment for head {head} because provider authentication failed (class=auth-failed). Repair the CLAUDE_CODE_OAUTH_TOKEN secret; reruns cannot fix a broken credential.",
   "workflow-modified":
     "claude-review was skipped for head {head} because this PR modifies the review workflow (class=workflow-modified). Reruns cannot fix this; review the workflow change by hand.",
+  "actor-not-allowed":
+    "claude-review did not run for head {head} because a bot that is not on the review action's allow list triggered the run (class=actor-not-allowed). Reruns cannot fix this; add the bot to ALLOWED_BOTS in review/check-review-actor.mjs of claude-review-actions, or review this pull request by hand.",
   "reviewer-errored":
     "claude-review ran but errored before posting a review comment for head {head} (class=reviewer-errored). Likely transient: a rerun should succeed.",
   "startup-failure":

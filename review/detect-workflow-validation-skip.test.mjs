@@ -138,6 +138,6 @@ describe("review/action.yml wiring", () => {
       actionYml,
       /if: success\(\) && steps\.review\.outputs\.conclusion == '' && steps\.review\.outputs\.execution_file == ''/
     );
-    assert.match(actionYml, /value: \$\{\{ steps\.skip-check\.outputs\.skip_reason \}\}/);
+    assert.match(actionYml, /value: \$\{\{ steps\.actor\.outputs\.skip_reason \|\| steps\.skip-check\.outputs\.skip_reason \}\}/);
   });
 });
