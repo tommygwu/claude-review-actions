@@ -1,9 +1,6 @@
 name: Restore the agents toolkit
-description: Unpack artifact agents-toolkit at $RUNNER_TEMP/agents-toolkit and provision its Node and optional Python without changing PATH.
+description: Unpack artifact agents-toolkit at $RUNNER_TEMP/agents-toolkit and provision its Node without changing PATH.
 inputs:
-  python:
-    description: Install Python when the toolkit declares it. Set false for Node-only jobs.
-    default: 'true'
   cache:
     description: Restore and save the toolkit runtime cache; false skips both.
     default: 'true'
@@ -54,7 +51,6 @@ runs:
         ACTION_NODE: ${{ steps.node.outputs.node }}
         RESTORE_ACTION_PATH: ${{ github.action_path }}
         INPUT_CACHE: ${{ inputs.cache }}
-        INPUT_PYTHON: ${{ inputs.python }}
         INPUT_SAVE: ${{ inputs.save }}
         DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         RUNNER_ENVIRONMENT: ${{ runner.environment }}
@@ -67,8 +63,7 @@ runs:
       uses: actions/cache/restore@v6
       with:
         path: ~/.local/share/mise
-        key: ${{ steps.plan.outputs.prefix }}
-        restore-keys: ${{ steps.plan.outputs.prefix }}
+        key: ${{ steps.plan.outputs.key }}
 
     - name: Install the pinned mise
       shell: bash
@@ -96,19 +91,6 @@ runs:
       run: |
         "$ACTION_NODE" "$RESTORE_ACTION_PATH/restore.mjs" node
 
-    - name: Install toolkit Python
-      if: steps.plan.outputs.python == 'true'
-      id: python
-      shell: bash
-      env:
-        ACTION_NODE: ${{ steps.node.outputs.node }}
-        RESTORE_ACTION_PATH: ${{ github.action_path }}
-        CACHE_SAVE: ${{ steps.plan.outputs.save }}
-        RUNNER_ENVIRONMENT: ${{ runner.environment }}
-        MISE_GITHUB_TOKEN: ${{ github.token }}
-      run: |
-        "$ACTION_NODE" "$RESTORE_ACTION_PATH/restore.mjs" python
-
     - name: Export toolkit paths
       shell: bash
       env:
@@ -119,11 +101,11 @@ runs:
         "$ACTION_NODE" "$RESTORE_ACTION_PATH/restore.mjs" export
 
     - name: Save toolkit runtimes
-      if: steps.plan.outputs.save == 'true' && steps.cache.outputs.cache-matched-key != format('{0}{1}', steps.plan.outputs.prefix, steps.python.outputs.patch)
+      if: steps.plan.outputs.save == 'true' && steps.cache.outputs.cache-matched-key != steps.plan.outputs.key
       uses: actions/cache/save@v6
       with:
         path: ~/.local/share/mise
-        key: ${{ steps.plan.outputs.prefix }}${{ steps.python.outputs.patch }}
+        key: ${{ steps.plan.outputs.key }}
 
     - name: Link the toolkit for host tests
       if: inputs.host-link != ''

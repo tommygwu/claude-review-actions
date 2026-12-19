@@ -32,21 +32,6 @@ function readToolkitJson(name) {
   try { return JSON.parse(content); } catch { throw new Error(`the toolkit ${name} is not valid JSON`); }
 }
 
-function declaredPython() {
-  const declaration = readToolkitJson('.repository.json');
-  const runtime = declaration?.runtime;
-  const additional = declaration?.additional_runtimes ?? [];
-  if (typeof runtime?.kind !== 'string' || !Array.isArray(additional) ||
-      additional.some(entry => typeof entry?.kind !== 'string')) {
-    throw new Error('the toolkit .repository.json has an invalid runtime or additional_runtimes declaration');
-  }
-  const python = [runtime, ...additional].find(({kind}) => kind === 'python');
-  if (python && (typeof python.version_source !== 'string' || !python.version_source.trim())) {
-    throw new Error('the toolkit .repository.json declares Python without a version_source');
-  }
-  return python;
-}
-
 function unpack() {
   if (!existsSync(archive())) {
     if (process.env.DOWNLOAD_OUTCOME === 'failure') {
@@ -63,26 +48,24 @@ function unpack() {
   console.log(`Agents toolkit revision: ${content.trim()}`);
 }
 
-function pinDigest(python) {
+function pinDigest() {
   const {packageManager} = readToolkitJson('package.json');
   if (typeof packageManager !== 'string' || !packageManager) throw new Error('the toolkit package.json has no packageManager');
   const pins = {node: readToolkit('.node-version'), packageManager, mise: misePin};
-  if (python) pins.python = readToolkit(python.version_source);
   return createHash('sha256').update(JSON.stringify(pins)).digest('hex').slice(0, 24);
 }
 
 function plan() {
-  const python = flag('INPUT_PYTHON', 'true') ? declaredPython() : undefined;
   const cache = flag('INPUT_CACHE', 'true');
   const saving = flag('INPUT_SAVE', 'false');
-  const prefix = `agents-toolkit-${environment('RUNNER_OS')}-${environment('RUNNER_ARCH')}-${pinDigest(python)}-`;
+  const key = `agents-toolkit-${environment('RUNNER_OS')}-${environment('RUNNER_ARCH')}-${pinDigest()}`;
   const restore = cache && githubHosted();
   const trusted = process.env.GITHUB_EVENT_NAME === 'schedule' ||
     (process.env.GITHUB_EVENT_NAME === 'push' && Boolean(process.env.DEFAULT_BRANCH) &&
       process.env.GITHUB_REF === `refs/heads/${process.env.DEFAULT_BRANCH}`);
   const save = restore && saving && trusted;
-  append('GITHUB_OUTPUT', {prefix, restore, save, python: Boolean(python)});
-  console.log(`Runtime cache: prefix ${prefix}, restore ${restore}, save ${save}`);
+  append('GITHUB_OUTPUT', {key, restore, save});
+  console.log(`Runtime cache: key ${key}, restore ${restore}, save ${save}`);
 }
 
 export async function installMise(download = fetch, {version, assets} = misePin) {
@@ -152,43 +135,6 @@ function provisionNode() {
   run(join(bin, 'pnpm'), ['--version'], options);
 }
 
-function installedPatches(pin) {
-  const output = runMise(['ls', '--installed', 'python', '--json'], {offline: true}) || '[]';
-  let records;
-  try { records = JSON.parse(output); } catch { throw new Error('mise ls --installed python --json did not print JSON'); }
-  if (!Array.isArray(records) || records.some(record => !record || typeof record !== 'object' || Array.isArray(record))) {
-    throw new Error('mise ls --installed python --json did not print a list of installs');
-  }
-  return records.map(record => record.version)
-    .filter(version => typeof version === 'string' && versionPattern.test(version) && version.startsWith(pin + '.'))
-    .sort((left, right) => Number(left.split('.')[2]) - Number(right.split('.')[2]));
-}
-
-function provisionPython() {
-  const python = declaredPython();
-  if (!python) throw new Error('the toolkit .repository.json does not declare Python');
-  const source = python.version_source;
-  const pin = readToolkit(source).trim();
-  if (!/^\d+\.\d+$/u.test(pin)) throw new Error(`the toolkit ${source} must hold a MAJOR.MINOR series`);
-  const saving = flag('CACHE_SAVE', 'false');
-  let patches = installedPatches(pin);
-  if (!patches.length || saving || !githubHosted()) {
-    runMise(['install', `python@${pin}`], {timeout: 600_000});
-    patches = installedPatches(pin);
-  } else {
-    console.log(`Using installed Python ${patches.at(-1)} (offline)`);
-  }
-  const patch = patches.at(-1);
-  if (!patch) throw new Error(`no CPython ${pin} patch is installed`);
-  if (saving) {
-    for (const older of patches.slice(0, -1)) runMise(['uninstall', `python@${older}`]);
-  }
-  const prefix = runMise(['where', `python@${patch}`], {offline: true});
-  accessSync(join(prefix, 'bin', `python${pin}`), constants.X_OK);
-  append('GITHUB_OUTPUT', {patch});
-  console.log(`Toolkit Python: ${patch}`);
-}
-
 function exportPaths() {
   const node = join(nodePrefix(nodePin()), 'bin', 'node');
   accessSync(node, constants.X_OK);
@@ -233,5 +179,5 @@ function hostLink() {
 }
 
 if (import.meta.main) await cli('agents-toolkit', {
-  unpack, plan, mise: installMise, node: provisionNode, python: provisionPython, export: exportPaths, 'host-link': hostLink,
+  unpack, plan, mise: installMise, node: provisionNode, export: exportPaths, 'host-link': hostLink,
 });
