@@ -18,7 +18,6 @@ import { pathToFileURL } from "node:url";
 
 export const SKIP_MARKER_FILENAME = "claude-review-skip.json";
 
-export const SKIP_REASONS = Object.freeze(["workflow-modified", "not-executed"]);
 
 export function workflowPathFromRef(workflowRef, repository) {
   if (typeof workflowRef !== "string" || typeof repository !== "string" || repository === "") {

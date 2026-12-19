@@ -108,12 +108,20 @@ Job rules:
 ## review
 
 Runs `anthropics/claude-code-action@v1` with `--model claude-opus-5-5`.
-It permits `dependabot[bot]` to start reviews for dependency updates.
+It permits `dependabot[bot]` and `google-labs-stitch[bot]` to start reviews; [the actor check](#actor-check) owns that allow list.
 It disables the `Agent` and `Task` tools because background subagents can leave the headless reviewer waiting without posting.
 The caller owns the prompt, token, additional tools, and step environment.
 
 With `review_file`, start the action at `GITHUB_WORKSPACE` and use that same root filename in the prompt.
 The action adds `Edit(/<filename>)`, which includes Write access, creates a missing file with mode `0600`, keeps an existing regular file, and rejects a directory or symlink before Claude starts.
+
+### Actor check
+
+The actor check runs first and reads the account type of `github.actor` from the Users API, as upstream does.
+`ALLOWED_BOTS` in [check-review-actor.mjs](review/check-review-actor.mjs) is the only allow list; the action passes it to upstream as `allowed_bots`.
+A bot that is not on the list, or an actor the Users API cannot resolve, sets `skip_reason` to `actor-not-allowed`, writes the skip marker, prints an error annotation, and fails the action before upstream starts.
+A rerun keeps the same actor, so add the bot to `ALLOWED_BOTS` or review the pull request by hand.
+A failed lookup blocks nothing: upstream then makes the decision.
 
 ### Workflow-skip detection
 
@@ -204,6 +212,7 @@ For other outcomes:
 | `auth-failed` | Typed assistant authentication error or non-empty `auth_status.error`; repair credentials before retrying. Takes priority over usage evidence. |
 | `out-of-usage` | Typed assistant `rate_limit` or `billing_error`, or a rejected `rate_limit_event`; wait for usage to reset. Takes priority over work recorded. |
 | `workflow-modified` | Missing or empty execution output and a `workflow-modified` skip marker; reruns do not repair the workflow mismatch. |
+| `actor-not-allowed` | Missing or empty execution output and an `actor-not-allowed` skip marker from [the actor check](#actor-check); reruns keep the same actor. |
 | `reviewer-errored` | A result message records turns or cost without an auth or usage signal; a retry may help. |
 | `startup-failure` | Missing or empty output, an empty or non-array message value, or no result and no typed auth or usage signal; inspect the review log before retrying. |
 | `unknown` | Invalid JSON, an unreadable file other than a missing file, or a result with no turns, cost, auth signal, or usage signal. |
@@ -214,7 +223,7 @@ Early usage exhaustion, cancellation, a failed file write, and startup faults ca
 The classifier cannot recover a cause absent from its inputs; check the review step's log and error annotation before spending a retry.
 
 The classifier reads the [skip marker](#workflow-skip-detection) without another input.
-For non-success outcomes, a `workflow-modified` marker applies only to missing or empty execution output; a non-empty execution file takes priority.
+For non-success outcomes, a `workflow-modified` or `actor-not-allowed` marker applies only to missing or empty execution output; a non-empty execution file takes priority.
 A `not-executed` marker keeps `startup-failure`.
 Direct upstream calls do not write this marker, so a successful upstream skip is classified as `completed` and still needs comment verification.
 
