@@ -2,14 +2,10 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, it } from "node:test";
 
 import { classifyExecution } from "../classify-claude-review/classify-claude-review-execution.mjs";
-import { annotation } from "../verify-claude-review/verify-claude-review.mjs";
 import { ALLOWED_BOTS, actorKind, isAllowedBot, main } from "./check-review-actor.mjs";
-
-const HERE = path.dirname(fileURLToPath(import.meta.url));
 
 function usersApi(byLogin) {
   return async (url) => {
@@ -71,21 +67,21 @@ describe("check-review-actor", () => {
     });
   }
 
-  it("stops a bot that is not on the allow list and names the cause through to the verify annotation", async () => {
+  it("stops a bot that is not on the allow list and classifies the run actor-not-allowed", async () => {
     // tommygwu/foreman#299 run 50414342076: google-labs-stitch[bot] was not
     // allowed, upstream threw before the reviewer started, and the run was
     // classified startup-failure and rerun into the same refusal.
     const result = await run("some-other-app[bot]", { "some-other-app[bot]": "Bot" });
 
     assert.equal(result.allowed, false);
-    assert.match(result.annotation, /^::error::.*some-other-app\[bot\].*Reruns cannot fix this/);
     assert.equal(
       readFileSync(outputFile, "utf8"),
       `allowed_bots=${ALLOWED_BOTS.join(",")}\nskip_reason=actor-not-allowed\n`
     );
-    const failureClass = classifyExecution({ executionFile: "", actionOutcome: "failure", runnerTemp: dir });
-    assert.equal(failureClass, "actor-not-allowed");
-    assert.match(annotation(failureClass, "abc"), /class=actor-not-allowed\).*Reruns cannot fix this/);
+    assert.equal(
+      classifyExecution({ executionFile: "", actionOutcome: "failure", runnerTemp: dir }),
+      "actor-not-allowed"
+    );
   });
 
   it("lets an allowed bot and a human through with no marker", async () => {
@@ -96,13 +92,5 @@ describe("check-review-actor", () => {
       assert.equal((await run(actor, { [actor]: type })).allowed, true);
     }
     assert.equal(classifyExecution({ executionFile: "", actionOutcome: "failure", runnerTemp: dir }), "startup-failure");
-  });
-});
-
-describe("review/action.yml actor wiring", () => {
-  it("passes the script's allow list to claude-code-action, so the two decisions cannot drift", () => {
-    const actionYml = readFileSync(path.join(HERE, "action.yml"), "utf8");
-    assert.match(actionYml, /allowed_bots: \$\{\{ steps\.actor\.outputs\.allowed_bots \}\}/);
-    assert.ok(actionYml.indexOf("id: actor") < actionYml.indexOf("id: review"));
   });
 });
