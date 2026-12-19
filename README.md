@@ -407,7 +407,7 @@ Call toolkit commands through `$AGENTS_REPO`; a later `repo-runtime` call finds 
 
 The step owns the toolkit runtime cache at `~/.local/share/mise`.
 The cache key includes OS, architecture, and a hash of the Node, pnpm, and mise pins.
-It saves only when `save` is `true` on a default-branch push or schedule and the saved key differs, the same trust rule as agents CI's own runtime cache.
+It saves only when `save` is `true` on a default-branch push or schedule and the key missed, the same trust rule as agents CI's own runtime cache.
 `cache: false` skips both restore and save.
 
 `host-link` links `$AGENTS_REPO/<subpath>` at `/Users/Shared/agents/<subpath>` for Beef and Cake tests.

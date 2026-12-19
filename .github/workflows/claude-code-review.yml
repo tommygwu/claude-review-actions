@@ -204,7 +204,7 @@ jobs:
 
             ## Minor Issues
             Nits and polish — won't block merge.
-            1. **`path/to/file.py:208`** — description of the issue. Fix: concrete replacement or edit.
+            1. **`path/to/file.mjs:208`** — description of the issue. Fix: concrete replacement or edit.
 
             Omit any empty severity section. If no issues found at all, say:
             No issues found in the completed checks. Checked caller compatibility, correctness, workflow security, runtime constraints, tests and validation, and docs. Retain the Objective Check section and any unavailable or unverified disclosures; do not imply that missing objectives were verified.
