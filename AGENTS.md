@@ -10,6 +10,7 @@ Change them in the same commit as the behavior they describe; add no per-action 
 | Change comment verification or the failure marker | The README `verify-claude-review` section, its [action.yml](verify-claude-review/action.yml), script, and tests. |
 | Change classification or diagnostics | The README failure-classes section, the [vocabulary](classify-claude-review/failure-classes.json), module, and tests, plus the `verify-claude-review` annotations. |
 | Change run context capture | The README `ci-run-context` section, its [action.yml](.github/actions/ci-run-context/action.yml), capture and extraction modules, schema, fixtures, and tests. |
+| Change the Notion CI status jobs | The README `notion-ci-status-writer` section, the [writer](.github/workflows/notion-ci-status-writer.yml), and its local [caller](.github/workflows/notion-ci-status.yml). |
 | Change post-merge test cadence | The README `post-merge-cadence` section, its [action.yml](.github/actions/post-merge-cadence/action.yml), Node modules, recorded fixtures, and tests, plus validation wiring. |
 | Change the toolkit fetch | The README `agents-toolkit-fetch` section, its [action.yml](agents-toolkit-fetch/action.yml), `fetch.mjs`, and tests, plus the `toolkit-e2e` job. |
 | Change the toolkit restore | The README `agents-toolkit` section, its [action.yml](agents-toolkit/action.yml), `restore.mjs`, and tests, plus the `toolkit-e2e` job. |

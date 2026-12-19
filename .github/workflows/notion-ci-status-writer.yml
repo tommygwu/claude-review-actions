@@ -1,0 +1,135 @@
+name: Notion CI status writer
+
+# Reusable initialize/complete jobs for every repository's `Notion CI status`
+# workflow. This file sees the caller's event context and token. The README's
+# `notion-ci-status-writer` section states what a caller must supply.
+#
+# Trust model: the only checkout is tommygwu/agents `main`, the writer's own
+# trusted source. The caller's policy file `.github/notion-ci-status.json` is
+# read from its default branch through the API. Pull-request code is never
+# checked out, installed, or executed, so `pull_request_target` cannot be used
+# to exfiltrate NOTION_INTEGRATION_TOKEN.
+
+on:
+  workflow_call:
+    secrets:
+      NOTION_INTEGRATION_TOKEN:
+        required: true
+      AGENTS_PACKAGE_DEPLOY_KEY:
+        # Every caller except agents, which uses its own token, reads agents through this key.
+        required: false
+
+permissions:
+  actions: read
+  checks: read
+  contents: read
+  pull-requests: read
+
+jobs:
+  initialize-notion-ci-status:
+    name: "Notion: initialize"
+    # `pull_request` gives fork and Dependabot runs no repository secrets, so
+    # those runs skip here instead of failing at checkout.
+    if: >-
+      ${{ (github.event_name == 'pull_request_target'
+      || (github.event_name == 'pull_request'
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && github.event.pull_request.user.login != 'dependabot[bot]'))
+      && !github.event.pull_request.draft
+      && (github.event.action != 'labeled'
+      || github.event.label.name == 'task-linked'
+      || github.event.label.name == 'run-ci-tests') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      # Its own group: GitHub keeps one pending job per group, so sharing the
+      # complete group would let a late complete for an old head cancel this
+      # invalidation. complete re-checks the head before every write instead.
+      group: notion-ci-status-initialize-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
+    steps:
+      - name: Capture Notion job deadline
+        run: echo "OPENCLAW_NOTION_DEADLINE_MS=$(( ($(date +%s) + 290) * 1000 ))" >> "$GITHUB_ENV"
+
+      - name: Checkout trusted writer
+        uses: actions/checkout@v7
+        with:
+          repository: tommygwu/agents
+          ref: main
+          path: agents
+          persist-credentials: false
+          ssh-key: ${{ secrets.AGENTS_PACKAGE_DEPLOY_KEY }}
+          sparse-checkout: |
+            packages/openclaw-host/src
+            skills/needs-answer-contract/scripts
+            skills/notion/scripts
+            skills/notion/src
+            skills/notion-task/scripts
+            skills/repository/src
+            skills/resolve-host/references
+            skills/resolve-host/scripts
+            skills/source-ledger/scripts
+            skills/telemetry-store/scripts
+            skills/worker-runtime/scripts
+
+      - name: Select declared Node runtime
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: agents/.node-version
+          package-manager-cache: false
+
+      - name: Clear prior CI status for current head
+        run: node agents/packages/openclaw-host/src/notion-ci-status.ts initialize
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          NOTION_INTEGRATION_TOKEN: ${{ secrets.NOTION_INTEGRATION_TOKEN }}
+
+  complete-notion-ci-status:
+    name: "Notion: complete"
+    # Product workflow completions resolve the verdict from the head_sha rollup.
+    # Rerun starts clear terminal tags; an attempt that already settled uses
+    # the terminal rollup instead.
+    if: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request' && (github.event.workflow_run.conclusion != 'skipped' || github.event.workflow_run.run_attempt > 1) && (github.event.action != 'in_progress' || github.event.workflow_run.run_attempt > 1) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      # Same-repo pull requests carry their number in pull_requests[0]; head_sha
+      # is the fail-safe key when that array is empty.
+      group: notion-ci-status-${{ github.event.workflow_run.pull_requests[0] && github.event.workflow_run.pull_requests[0].number || github.event.workflow_run.head_sha }}
+      cancel-in-progress: false
+    steps:
+      - name: Capture Notion job deadline
+        run: echo "OPENCLAW_NOTION_DEADLINE_MS=$(( ($(date +%s) + 290) * 1000 ))" >> "$GITHUB_ENV"
+
+      - name: Checkout trusted writer
+        uses: actions/checkout@v7
+        with:
+          repository: tommygwu/agents
+          ref: main
+          path: agents
+          persist-credentials: false
+          ssh-key: ${{ secrets.AGENTS_PACKAGE_DEPLOY_KEY }}
+          sparse-checkout: |
+            packages/openclaw-host/src
+            skills/needs-answer-contract/scripts
+            skills/notion/scripts
+            skills/notion/src
+            skills/notion-task/scripts
+            skills/repository/src
+            skills/resolve-host/references
+            skills/resolve-host/scripts
+            skills/source-ledger/scripts
+            skills/telemetry-store/scripts
+            skills/worker-runtime/scripts
+
+      - name: Select declared Node runtime
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: agents/.node-version
+          package-manager-cache: false
+
+      - name: Write terminal CI status for current head
+        run: node agents/packages/openclaw-host/src/notion-ci-status.ts complete
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          NOTION_INTEGRATION_TOKEN: ${{ secrets.NOTION_INTEGRATION_TOKEN }}

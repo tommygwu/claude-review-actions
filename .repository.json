@@ -24,6 +24,7 @@
       ".node-version",
       ".github/notion-ci-status.json",
       ".github/workflows/notion-ci-status.yml",
+      ".github/workflows/notion-ci-status-writer.yml",
       ".repository-suite-plan.json",
       "scripts/*",
       ".github/workflows/test.yml",
