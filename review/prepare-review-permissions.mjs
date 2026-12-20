@@ -15,10 +15,7 @@ export function preparePermissions(allowedTools, reviewFile) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const reviewFile = process.env.REVIEW_FILE ?? "";
-  const allowedTools = preparePermissions(
-    process.env.ALLOWED_TOOLS ?? "",
-    reviewFile,
-  );
+  const allowedTools = preparePermissions(process.env.ALLOWED_TOOLS ?? "", reviewFile);
   if (reviewFile !== "") {
     const workspace = process.env.GITHUB_WORKSPACE;
     if (!workspace || realpathSync(workspace) !== process.cwd()) {
@@ -29,9 +26,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       closeSync(openSync(target, "wx", 0o600));
     } catch (error) {
       if (error.code !== "EEXIST") throw error;
-      if (!lstatSync(target).isFile()) {
-        throw new Error("review_file target must be a regular file");
-      }
+    }
+    if (!lstatSync(target).isFile()) {
+      throw new Error("review_file target must be a regular file");
     }
   }
   appendFileSync(process.env.GITHUB_OUTPUT, `allowed_tools=${allowedTools}\n`);

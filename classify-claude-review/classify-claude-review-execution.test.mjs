@@ -2,9 +2,13 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
 
+import {
+  main as detectSkip,
+  SKIP_MARKER_FILENAME as REVIEW_SKIP_MARKER_FILENAME,
+} from "../review/detect-workflow-validation-skip.mjs";
 import {
   classifyExecution,
   classifyExecutionFile,
@@ -14,10 +18,6 @@ import {
   readSkipMarker,
   SKIP_MARKER_FILENAME,
 } from "./classify-claude-review-execution.mjs";
-import {
-  main as detectSkip,
-  SKIP_MARKER_FILENAME as REVIEW_SKIP_MARKER_FILENAME,
-} from "../review/detect-workflow-validation-skip.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -39,9 +39,7 @@ function resultMessage(overrides = {}) {
 
 describe("classifyMessages", () => {
   it("classifies real turns and cost with is_error as reviewer-errored, NOT out-of-usage", () => {
-    // The originating incident: the reviewer ran 18 turns and spent $0.83,
-    // then errored before posting. A usage refusal never does work, so the
-    // work-happened signal must route this to the rerun-eligible class.
+    // The originating incident: the reviewer ran 18 turns and spent $0.83, then errored before posting. A usage refusal never does work, so the work-happened signal must route this to the rerun-eligible class.
     const messages = [
       initMessage(),
       resultMessage({ is_error: true, num_turns: 18, total_cost_usd: 0.828587 }),
@@ -50,8 +48,7 @@ describe("classifyMessages", () => {
   });
 
   it("classifies a rejected rate_limit_event as out-of-usage even when turns were spent mid-run", () => {
-    // Mid-run exhaustion still means a rerun hits the same wall; the typed
-    // usage signal must outrank the work-happened discriminator.
+    // Mid-run exhaustion still means a rerun hits the same wall; the typed usage signal must outrank the work-happened discriminator.
     const messages = [
       initMessage(),
       {
@@ -136,7 +133,10 @@ describe("classifyExecutionFile", () => {
   });
 
   it("returns completed for a successful action outcome without reading the file", () => {
-    assert.equal(classifyExecutionFile({ actionOutcome: "success", fileContent: null }), "completed");
+    assert.equal(
+      classifyExecutionFile({ actionOutcome: "success", fileContent: null }),
+      "completed"
+    );
   });
 
   it("returns startup-failure when the execution file is missing on a failed outcome", () => {
@@ -154,24 +154,16 @@ describe("classifyExecutionFile", () => {
   });
 
   it("returns unknown for unparseable execution-file content — output exists, so the reviewer DID start", () => {
-    // A truncated or corrupt file must not claim "never started"
-    // (startup-failure maps to a rerun downstream); with no readable
-    // evidence, unknown escalates instead of spending a blind rerun.
+    // A truncated or corrupt file must not claim "never started" (startup-failure maps to a rerun downstream); with no readable evidence, unknown escalates instead of spending a blind rerun.
     assert.equal(
       classifyExecutionFile({ actionOutcome: "failure", fileContent: "not json {" }),
       "unknown"
     );
   });
 
-  // These shapes carry zero typed usage evidence, so the classifier cannot
-  // separate usage exhaustion from a genuine startup failure: the action's only
-  // inputs are the execution file and the step outcome, and the SDK's thrown
-  // reason survives only as prose no later step in the job can read. Pinned so
-  // nobody "fixes" the ambiguity with a shape-based guess.
+  // These shapes carry zero typed usage evidence, so the classifier cannot separate usage exhaustion from a genuine startup failure: the action's only inputs are the execution file and the step outcome, and the SDK's thrown reason survives only as prose no later step in the job can read. Pinned so nobody "fixes" the ambiguity with a shape-based guess.
   it("classifies the SDK-threw-before-any-message shape as startup-failure, not out-of-usage", () => {
-    // claude-code-action's SDK catch calls writeExecutionFile(messages) with
-    // whatever accumulated, so a first-request refusal lands a literal "[]" —
-    // a non-empty file carrying zero usage evidence.
+    // claude-code-action's SDK catch calls writeExecutionFile(messages) with whatever accumulated, so a first-request refusal lands a literal "[]" — a non-empty file carrying zero usage evidence.
     assert.equal(
       classifyExecutionFile({ actionOutcome: "failure", fileContent: "[]" }),
       "startup-failure"
@@ -179,8 +171,7 @@ describe("classifyExecutionFile", () => {
   });
 
   it("classifies an init-only stream as startup-failure through the file-parsing entrypoint too", () => {
-    // Same shape as the classifyMessages assertion above, entered through JSON
-    // parsing, so a change at the file layer cannot silently reclassify it.
+    // Same shape as the classifyMessages assertion above, entered through JSON parsing, so a change at the file layer cannot silently reclassify it.
     assert.equal(
       classifyExecutionFile({
         actionOutcome: "failure",
@@ -191,9 +182,7 @@ describe("classifyExecutionFile", () => {
   });
 
   it("still returns out-of-usage the moment a usage signal exists, even with no result message", () => {
-    // The boundary of the case above: detection was never weakened. Whenever
-    // the provider's refusal reaches the message array, usage wins over the
-    // missing-result path that would otherwise read as startup-failure.
+    // The boundary of the case above: detection was never weakened. Whenever the provider's refusal reaches the message array, usage wins over the missing-result path that would otherwise read as startup-failure.
     assert.equal(
       classifyExecutionFile({
         actionOutcome: "failure",
@@ -234,7 +223,10 @@ describe("classifyExecutionFile", () => {
     assert.equal(
       classifyExecutionFile({
         actionOutcome: "failure",
-        fileContent: JSON.stringify([initMessage(), resultMessage({ num_turns: 4, total_cost_usd: 0.2 })]),
+        fileContent: JSON.stringify([
+          initMessage(),
+          resultMessage({ num_turns: 4, total_cost_usd: 0.2 }),
+        ]),
         skipMarker: { reason: "workflow-modified" },
       }),
       "reviewer-errored"
@@ -287,12 +279,18 @@ describe("classifyExecution", () => {
         resultMessage({ is_error: true, num_turns: 18, total_cost_usd: 0.828587 }),
       ])
     );
-    assert.equal(classifyExecution({ executionFile: file, actionOutcome: "failure" }), "reviewer-errored");
+    assert.equal(
+      classifyExecution({ executionFile: file, actionOutcome: "failure" }),
+      "reviewer-errored"
+    );
   });
 
   it("treats a missing file (ENOENT) as startup-failure", () => {
     assert.equal(
-      classifyExecution({ executionFile: path.join(dir, "missing.json"), actionOutcome: "failure" }),
+      classifyExecution({
+        executionFile: path.join(dir, "missing.json"),
+        actionOutcome: "failure",
+      }),
       "startup-failure"
     );
   });
@@ -304,17 +302,22 @@ describe("classifyExecution", () => {
 
   it("never escalates an unreadable file on a successful outcome — a green review stays completed", () => {
     // The escalation guard is `code !== "ENOENT" && actionOutcome !== "success"`.
-    // Only its failure side was covered, so dropping the outcome half would
-    // silently flip a passing review from completed to unknown.
+    // Only its failure side was covered, so dropping the outcome half would silently flip a passing review from completed to unknown.
     assert.equal(classifyExecution({ executionFile: dir, actionOutcome: "success" }), "completed");
   });
 
   it("treats an empty execution_file output as startup-failure on a failed outcome", () => {
-    assert.equal(classifyExecution({ executionFile: "", actionOutcome: "failure" }), "startup-failure");
+    assert.equal(
+      classifyExecution({ executionFile: "", actionOutcome: "failure" }),
+      "startup-failure"
+    );
   });
 
   it("reads the skip marker from RUNNER_TEMP when the review produced no execution file", () => {
-    writeFileSync(path.join(dir, SKIP_MARKER_FILENAME), JSON.stringify({ reason: "workflow-modified" }));
+    writeFileSync(
+      path.join(dir, SKIP_MARKER_FILENAME),
+      JSON.stringify({ reason: "workflow-modified" })
+    );
     assert.equal(
       classifyExecution({ executionFile: "", actionOutcome: "failure", runnerTemp: dir }),
       "workflow-modified"
@@ -331,8 +334,7 @@ describe("classifyExecution", () => {
   });
 
   it("classifies the marker the review action writes on a workflow-validation skip as workflow-modified", async () => {
-    // End to end across the two actions: review-ui run 36105360372 skipped with
-    // no execution file, and classify must name the cause instead of guessing.
+    // End to end across the two actions: review-ui run 36105360372 skipped with no execution file, and classify must name the cause instead of guessing.
     const outputFile = path.join(dir, "github-output");
     writeFileSync(outputFile, "");
     const { reason } = await detectSkip({
@@ -346,7 +348,11 @@ describe("classifyExecution", () => {
         PROMPT_PRESENT: "true",
       },
       readLocalBlob: () => "blob-on-pr",
-      fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ sha: "blob-on-main" }) }),
+      fetchImpl: async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({ sha: "blob-on-main" }),
+      }),
     });
 
     assert.equal(reason, "workflow-modified");
@@ -365,8 +371,7 @@ describe("classifyExecution", () => {
 describe("failure-classes.json", () => {
   it("stays in lockstep with the classifier's FAILURE_CLASSES vocabulary", () => {
     // The checked-in artifact is the single source of truth consumers read;
-    // it must match the classifier exactly (order included) so a class added
-    // to one is never missing from the other.
+    // it must match the classifier exactly (order included) so a class added to one is never missing from the other.
     const artifact = JSON.parse(readFileSync(path.join(HERE, "failure-classes.json"), "utf8"));
     assert.deepEqual(artifact.classes, [...FAILURE_CLASSES]);
   });

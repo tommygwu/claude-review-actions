@@ -38,11 +38,17 @@ describe("actorKind", () => {
   });
 
   it("never blocks on a failed lookup, so an API outage cannot stop a human's review", async () => {
-    assert.equal(await actorKind({ ...lookup, actor: "tommygwu", fetchImpl: usersApi({ tommygwu: 503 }) }), "unverified");
+    assert.equal(
+      await actorKind({ ...lookup, actor: "tommygwu", fetchImpl: usersApi({ tommygwu: 503 }) }),
+      "unverified"
+    );
     const throwing = async () => {
       throw new TypeError("fetch failed");
     };
-    assert.equal(await actorKind({ ...lookup, actor: "tommygwu", fetchImpl: throwing }), "unverified");
+    assert.equal(
+      await actorKind({ ...lookup, actor: "tommygwu", fetchImpl: throwing }),
+      "unverified"
+    );
   });
 });
 
@@ -62,15 +68,18 @@ describe("check-review-actor", () => {
 
   function run(actor, byLogin) {
     return main({
-      env: { ACTOR: actor, RUNNER_TEMP: dir, GITHUB_OUTPUT: outputFile, GITHUB_TOKEN_FOR_CHECK: "t" },
+      env: {
+        ACTOR: actor,
+        RUNNER_TEMP: dir,
+        GITHUB_OUTPUT: outputFile,
+        GITHUB_TOKEN_FOR_CHECK: "t",
+      },
       fetchImpl: usersApi(byLogin),
     });
   }
 
   it("stops a bot that is not on the allow list and classifies the run actor-not-allowed", async () => {
-    // tommygwu/foreman#299 run 50414342076: google-labs-stitch[bot] was not
-    // allowed, upstream threw before the reviewer started, and the run was
-    // classified startup-failure and rerun into the same refusal.
+    // tommygwu/foreman#299 run 50414342076: google-labs-stitch[bot] was not allowed, upstream threw before the reviewer started, and the run was classified startup-failure and rerun into the same refusal.
     const result = await run("some-other-app[bot]", { "some-other-app[bot]": "Bot" });
 
     assert.equal(result.allowed, false);
@@ -91,6 +100,9 @@ describe("check-review-actor", () => {
     ]) {
       assert.equal((await run(actor, { [actor]: type })).allowed, true);
     }
-    assert.equal(classifyExecution({ executionFile: "", actionOutcome: "failure", runnerTemp: dir }), "startup-failure");
+    assert.equal(
+      classifyExecution({ executionFile: "", actionOutcome: "failure", runnerTemp: dir }),
+      "startup-failure"
+    );
   });
 });

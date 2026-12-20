@@ -7,16 +7,9 @@ import { pathToFileURL } from "node:url";
 
 import { SKIP_MARKER_FILENAME } from "./detect-workflow-validation-skip.mjs";
 
-// claude-code-action refuses a run whose actor is not a User account unless
-// the actor is on its allowed_bots input. It throws before the reviewer
-// starts and leaves no execution file, which the classifier cannot tell from
-// any other startup fault. This script makes the same decision first, so the
-// refusal gets its own skip marker and failure class.
+// claude-code-action refuses a run whose actor is not a User account unless the actor is on its allowed_bots input. It throws before the reviewer starts and leaves no execution file, which the classifier cannot tell from any other startup fault. This script makes the same decision first, so the refusal gets its own skip marker and failure class.
 //
-// Verified against anthropics/claude-code-action
-// src/github/validation/actor.ts at v1 (2026-12): the actor is GITHUB_ACTOR,
-// its type comes from the Users API, a 404 counts as a non-human app, and
-// names match case-insensitively with a trailing "[bot]" removed.
+// Verified against anthropics/claude-code-action src/github/validation/actor.ts at v1 (2026-12): the actor is GITHUB_ACTOR, its type comes from the Users API, a 404 counts as a non-human app, and names match case-insensitively with a trailing "[bot]" removed.
 
 export const ALLOWED_BOTS = Object.freeze(["dependabot[bot]", "google-labs-stitch[bot]"]);
 
@@ -25,15 +18,17 @@ export const ACTOR_SKIP_REASON = "actor-not-allowed";
 const LOOKUP_TIMEOUT_MS = 10_000;
 
 function normalize(login) {
-  return login.trim().toLowerCase().replace(/\[bot\]$/, "");
+  return login
+    .trim()
+    .toLowerCase()
+    .replace(/\[bot\]$/, "");
 }
 
 export function isAllowedBot(actor, allowedBots = ALLOWED_BOTS) {
   return allowedBots.map(normalize).includes(normalize(actor));
 }
 
-// "human" | "bot" | "unverified". Unverified never blocks: the upstream check
-// still runs and stays the authority.
+// "human" | "bot" | "unverified". If lookup cannot verify the actor, the upstream check still decides.
 export async function actorKind({ actor, apiUrl, token, fetchImpl = globalThis.fetch }) {
   if (typeof actor !== "string" || actor.trim() === "") {
     return "unverified";
@@ -97,7 +92,10 @@ export async function main({ env, fetchImpl = globalThis.fetch }) {
   return { allowed: false, kind, annotation: annotationFor(actor) };
 }
 
-if (typeof process.argv[1] === "string" && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (
+  typeof process.argv[1] === "string" &&
+  import.meta.url === pathToFileURL(process.argv[1]).href
+) {
   const result = await main({ env: process.env });
   if (!result.allowed) {
     process.stdout.write(`${result.annotation}\n`);

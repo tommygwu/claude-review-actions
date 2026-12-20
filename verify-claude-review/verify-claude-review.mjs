@@ -6,13 +6,17 @@ import process from "node:process";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 
-import { classifyExecution, getErrorDetails } from "../classify-claude-review/classify-claude-review-execution.mjs";
+import {
+  classifyExecution,
+  getErrorDetails,
+} from "../classify-claude-review/classify-claude-review-execution.mjs";
 import { GitHub, isObject } from "../lib/github-api.mjs";
 
 const REVIEWER_LOGIN = "claude[bot]";
 const EXECUTION_HEAD_BYTES = 800;
 const exec = promisify(execFile);
-const TRANSIENT_READ_ERROR = /(?:\b(?:EOF|connection reset by peer|connection refused|i\/o timeout|TLS handshake timeout|temporary failure in name resolution))$/i;
+const TRANSIENT_READ_ERROR =
+  /(?:\b(?:EOF|connection reset by peer|connection refused|i\/o timeout|TLS handshake timeout|temporary failure in name resolution))$/i;
 
 class ReviewGitHub extends GitHub {
   label = "verify-claude-review";
@@ -20,15 +24,35 @@ class ReviewGitHub extends GitHub {
   constructor(env) {
     super(env.GITHUB_API_URL ?? "https://api.github.com", env.REPO, env.GH_TOKEN);
     this.hostname = new URL(env.GITHUB_SERVER_URL ?? "https://github.com").hostname;
-    this.env = { ...env, GH_ENTERPRISE_TOKEN: env.GH_TOKEN, GH_PROMPT_DISABLED: "1", GH_FORCE_TTY: "", NO_COLOR: "1" };
+    this.env = {
+      ...env,
+      GH_ENTERPRISE_TOKEN: env.GH_TOKEN,
+      GH_PROMPT_DISABLED: "1",
+      GH_FORCE_TTY: "",
+      NO_COLOR: "1",
+    };
   }
 
   async transport(url, { headers }, timeout) {
-    const args = ["api", "--hostname", this.hostname, "--method", "GET", "--include", "--header", `Accept: ${headers.Accept}`, url];
+    const args = [
+      "api",
+      "--hostname",
+      this.hostname,
+      "--method",
+      "GET",
+      "--include",
+      "--header",
+      `Accept: ${headers.Accept}`,
+      url,
+    ];
     let stdout;
     let failure;
     try {
-      ({ stdout } = await exec("gh", args, { env: this.env, timeout, maxBuffer: 64 * 1024 * 1024 }));
+      ({ stdout } = await exec("gh", args, {
+        env: this.env,
+        timeout,
+        maxBuffer: 64 * 1024 * 1024,
+      }));
     } catch (error) {
       stdout = error.stdout ?? "";
       failure = error;
@@ -36,14 +60,21 @@ class ReviewGitHub extends GitHub {
     const status = Number(stdout.match(/^HTTP\/\S+ (\d{3})\b/)?.[1]);
     if (status >= 300) return { ok: false, status };
     if (failure) {
-      if (failure.killed || (failure.code === 1 && TRANSIENT_READ_ERROR.test(failure.stderr?.trimEnd()))) {
+      if (
+        failure.killed ||
+        (failure.code === 1 && TRANSIENT_READ_ERROR.test(failure.stderr?.trimEnd()))
+      ) {
         throw new TypeError("GitHub CLI request was interrupted");
       }
       throw new Error("GitHub CLI could not read the response");
     }
     const responseHeaders = stdout.match(/^[\s\S]*?\r?\n\r?\n/)?.[0];
-    if (!status || !responseHeaders) throw new Error("GitHub CLI returned invalid response headers");
-    const links = Array.from(responseHeaders.matchAll(/^link:[ \t]*([^\r\n]*)/gim), (line) => line[1]).join(", ");
+    if (!status || !responseHeaders)
+      throw new Error("GitHub CLI returned invalid response headers");
+    const links = Array.from(
+      responseHeaders.matchAll(/^link:[ \t]*([^\r\n]*)/gim),
+      (line) => line[1]
+    ).join(", ");
     return {
       ok: true,
       headers: new Map([["link", links]]),
@@ -67,7 +98,8 @@ export const CLASS_ANNOTATIONS = Object.freeze({
     "claude-review ran but errored before posting a review comment for head {head} (class=reviewer-errored). Likely transient: a rerun should succeed.",
   "startup-failure":
     "claude-review produced no classifiable execution output for head {head} (class=startup-failure). Usage exhaustion before any usage signal, a cancelled review step, or a failed execution-file write look the same; read the review step's log before spending a rerun.",
-  unknown: "claude-review posted no review comment for head {head} and left no classifiable evidence (class=unknown).",
+  unknown:
+    "claude-review posted no review comment for head {head} and left no classifiable evidence (class=unknown).",
 });
 
 function timestamp(value) {
@@ -130,14 +162,18 @@ export function evaluate({ counts, env, log }) {
           `::warning::claude[bot] posted ${counts.posted} review comment(s) this run for head ${head} but none carries this run's marker; passing per the best-effort policy.`
         );
       }
-      log(`verified ${counts.posted} claude[bot] review comment(s) this run (${counts.marked} marker-matched) for head ${head}`);
+      log(
+        `verified ${counts.posted} claude[bot] review comment(s) this run (${counts.marked} marker-matched) for head ${head}`
+      );
       return "";
     }
     if (env.REVIEW_OUTCOME === "success") {
       return "never-posted";
     }
   } else if (env.REVIEW_OUTCOME === "success") {
-    log(`::error::start_ts is not an integer epoch (${env.START_TS ?? ""}); cannot verify head ${head}.`);
+    log(
+      `::error::start_ts is not an integer epoch (${env.START_TS ?? ""}); cannot verify head ${head}.`
+    );
     return "unknown";
   } else {
     log(
@@ -177,7 +213,9 @@ export async function verify({ env, log = (line) => process.stdout.write(`${line
       start: Number.parseInt(env.START_TS ?? "", 10),
     });
   } catch (error) {
-    log(`::error::could not verify review comments for head ${env.HEAD_SHA ?? ""}: ${getErrorDetails(error).message}`);
+    log(
+      `::error::could not verify review comments for head ${env.HEAD_SHA ?? ""}: ${getErrorDetails(error).message}`
+    );
     return { failureClass: "unknown", verificationUnavailable: true };
   }
   return { failureClass: evaluate({ counts, env, log }), verificationUnavailable: false };
