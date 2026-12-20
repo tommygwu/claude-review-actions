@@ -6,8 +6,11 @@ const CADENCES = ['every-merge', 'newest-merge', 'interval'];
 const RUN_CI_TESTS_LABEL = 'run-ci-tests';
 const HOUR = 60 * 60 * 1000;
 
+// oxlint-disable-next-line no-control-regex -- FS, GS, and RS are Unicode line breaks.
+const LINE_BREAK = /\r\n|[\r\n\v\f\x1c-\x1e\x85\u2028\u2029]/;
+
 function names(value = '') {
-  return [...new Set(value.split(/\r\n|[\r\n\v\f\x1c-\x1e\x85\u2028\u2029]/).map(line => line.trim()).filter(Boolean))];
+  return [...new Set(value.split(LINE_BREAK).map(line => line.trim()).filter(Boolean))];
 }
 
 const byStart = (a, b) => timestamp(b.run_started_at) - timestamp(a.run_started_at);
@@ -194,7 +197,7 @@ function decidePullRequest(inputs, event, summary) {
   if (pr.labels.some(label => label.name.toLowerCase() === RUN_CI_TESTS_LABEL)) return true;
   if (names(inputs['review-exempt-authors']).includes(pr.user.login)) return true;
   console.log(`::notice title=Heavy gates deferred::Checks are waiting for the ${RUN_CI_TESTS_LABEL} label.`);
-  summary('Checks are waiting for the ' + '\x60' + RUN_CI_TESTS_LABEL + '\x60 label.');
+  summary(`Checks are waiting for the \`${RUN_CI_TESTS_LABEL}\` label.`);
   return false;
 }
 

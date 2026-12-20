@@ -120,7 +120,7 @@ export function serialize(value) {
   return JSON.stringify(value, (_key, item) => isObject(item)
     ? Object.fromEntries(Object.entries(item).sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0))
     : item)
-    .replace(/"(?:[^"\\]|\\.)*"|[:,]|[^\x00-\x7f]/gs, token => token.startsWith('"')
+    .replace(/"(?:[^"\\]|\\.)*"|[:,]|[\x80-\uffff]/gs, token => token.startsWith('"')
       ? token.replace(/[^\x20-\x7e]/g, char => '\\u' + char.charCodeAt(0).toString(16).padStart(4, '0'))
       : token + ' ');
 }

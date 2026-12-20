@@ -29,9 +29,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       closeSync(openSync(target, "wx", 0o600));
     } catch (error) {
       if (error.code !== "EEXIST") throw error;
-      if (!lstatSync(target).isFile()) {
-        throw new Error("review_file target must be a regular file");
-      }
+    }
+    if (!lstatSync(target).isFile()) {
+      throw new Error("review_file target must be a regular file");
     }
   }
   appendFileSync(process.env.GITHUB_OUTPUT, `allowed_tools=${allowedTools}\n`);

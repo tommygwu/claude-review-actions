@@ -79,7 +79,7 @@ export async function installMise(download = fetch, {version, assets} = misePin)
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     content = Buffer.from(await response.arrayBuffer());
   } catch (error) {
-    throw new Error(`cannot download ${url}: ${error.message}`);
+    throw new Error(`cannot download ${url}: ${error.message}`, {cause: error});
   }
   if (createHash('sha256').update(content).digest('hex') !== asset.sha256) {
     throw new Error(`mise ${version} ${asset.name} does not match its pinned checksum`);

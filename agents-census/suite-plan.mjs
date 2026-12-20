@@ -121,9 +121,14 @@ function producerOnly(units, producer) {
     && Object.entries(producer).every(([key, value]) => units[0][key] === value);
 }
 
+// oxlint-disable-next-line no-control-regex -- FS, GS, and RS are Unicode line breaks.
+const LINE_BREAK = /\r\n|[\r\n\v\f\x1c-\x1e\x85\u2028\u2029]/;
+// oxlint-disable-next-line no-control-regex -- strips terminal escapes and control characters from log text.
+const TERMINAL_CONTROL = /\x1b\[[0-9;?]*[A-Za-z]|[\x00-\x08\x0b-\x1f\x7f]/g;
+
 function sanitize(text) {
-  const kept = text.split(/\r\n|[\r\n\v\f\x1c-\x1e\x85\u2028\u2029]/)
-    .map(line => line.replace(/\x1b\[[0-9;?]*[A-Za-z]|[\x00-\x08\x0b-\x1f\x7f]/g, ''))
+  const kept = text.split(LINE_BREAK)
+    .map(line => line.replace(TERMINAL_CONTROL, ''))
     .filter(line => line.trim() && !/^\s*(?:at\s|File ")/.test(line))
     .slice(0, 3).map(line => line.trim());
   const cleaned = kept.join(' ')

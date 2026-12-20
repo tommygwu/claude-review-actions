@@ -24,7 +24,9 @@ function client() {
 }
 
 function gitEnvironment(lazy = true) {
-  const {FETCH_DEPLOY_KEY, FETCH_GITHUB_TOKEN, ...env} = process.env;
+  const env = {...process.env};
+  delete env.FETCH_DEPLOY_KEY;
+  delete env.FETCH_GITHUB_TOKEN;
   env.GIT_TERMINAL_PROMPT = '0';
   if (!lazy) env.GIT_NO_LAZY_FETCH = '1';
   return env;

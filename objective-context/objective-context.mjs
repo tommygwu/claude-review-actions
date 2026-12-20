@@ -11,8 +11,7 @@ function openingFence(line) {
 function codeSpanEnd(text, start, delimiter) {
   const runs = /`+/g;
   runs.lastIndex = start;
-  let closing;
-  while ((closing = runs.exec(text))) {
+  for (let closing = runs.exec(text); closing; closing = runs.exec(text)) {
     if (closing[0] === delimiter) return closing.index + closing[0].length;
   }
   return -1;

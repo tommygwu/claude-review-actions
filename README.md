@@ -323,9 +323,9 @@ Git must be installed; a failed fetch or incomplete graph fails the action.
 
 ## ci-run-context
 
-This action [sets up this repository's pinned Node](#post-merge-cadence) and uploads the allowlisted event identity as
-`context.json` in `ci-run-context-<attempt>`. It has no inputs. The
-[published schema](.github/actions/ci-run-context/run-context.schema.json) defines the record shape.
+This action [sets up this repository's pinned Node](#post-merge-cadence) and uploads the allowlisted event identity as `context.json` in `ci-run-context-<attempt>`.
+It has no inputs.
+The [published schema](.github/actions/ci-run-context/run-context.schema.json) defines the record shape.
 It records pull request and parent-run identity where available; it does not upload the event payload.
 
 ## notion-ci-status-writer
