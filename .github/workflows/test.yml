@@ -59,6 +59,29 @@ jobs:
 
   # The read key is used only on same-repository pull requests, and no job here uploads agents content:
   # anyone signed in to GitHub can download a public repository's artifacts.
+  lint:
+    name: Lint
+    needs: post-merge-config
+    if: ${{ needs.post-merge-config.outputs.run_ci == 'true' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Fetch the toolkit
+        uses: ./agents-toolkit-fetch
+        with:
+          deploy-key: ${{ secrets.AGENTS_PACKAGE_DEPLOY_KEY }}
+          upload: 'false'
+      - name: Restore the toolkit
+        uses: ./agents-toolkit
+      - name: Run the shared lint and format check
+        run: bash scripts/lint.sh check
+
   toolkit-e2e:
     name: Toolkit end to end
     needs: post-merge-config
@@ -151,7 +174,7 @@ jobs:
 
   toolkit-census:
     name: Toolkit census
-    needs: [post-merge-config, test, toolkit-e2e]
+    needs: [post-merge-config, test, lint, toolkit-e2e]
     if: ${{ !cancelled() && needs.post-merge-config.outputs.run_ci == 'true' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -167,7 +190,7 @@ jobs:
         with:
           deploy-key: ${{ secrets.AGENTS_PACKAGE_DEPLOY_KEY }}
           needs: ${{ toJSON(needs) }}
-          job-ids: '{"test": "test", "Toolkit end to end": "toolkit-e2e"}'
+          job-ids: '{"test": "test", "Lint": "lint", "Toolkit end to end": "toolkit-e2e"}'
           report-job: test
           current-job: Toolkit census
       - uses: actions/setup-node@v7

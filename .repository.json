@@ -32,12 +32,11 @@
       ".githooks/**"
     ],
     "inert": [
-      "AGENTS.md",
-      "README.md",
       ".gitignore",
       ".github/dependabot.yml",
       ".github/workflows/claude-code-review.yml",
-      ".github/workflows/claude.yml"
+      ".github/workflows/claude.yml",
+      ".git-blame-ignore-revs"
     ],
     "units": {
       "node-test": {
@@ -86,7 +85,21 @@
           "lib/action-runtime.mjs",
           "lib/github-api.mjs"
         ]
+      },
+      "lint": {
+        "lane": "fast",
+        "inputs": [
+          "**/*.mjs",
+          "**/*.mts",
+          "**/*.md",
+          ".lint.json",
+          "scripts/lint.sh"
+        ]
       }
     }
+  },
+  "companion": {
+    "repository_id": "agents",
+    "environment": "AGENTS_REPO"
   }
 }

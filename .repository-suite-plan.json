@@ -6,7 +6,8 @@
       "ci-run-context-schema",
       "post-merge-cadence",
       "agents-census",
-      "toolkit-actions"
+      "toolkit-actions",
+      "lint"
     ],
     "full": [
       "node-test",
@@ -14,7 +15,8 @@
       "ci-run-context-schema",
       "post-merge-cadence",
       "agents-census",
-      "toolkit-actions"
+      "toolkit-actions",
+      "lint"
     ],
     "optional": {}
   },
@@ -174,6 +176,41 @@
           "PATH",
           "NODE_OPTIONS"
         ]
+      }
+    },
+    {
+      "id": "lint",
+      "command": [
+        "bash",
+        "scripts/lint.sh",
+        "check"
+      ],
+      "inputs": [
+        ".github/actions",
+        "agents-census",
+        "agents-toolkit",
+        "agents-toolkit-fetch",
+        "classify-claude-review",
+        "lib",
+        "objective-context",
+        "review",
+        "verify-claude-review",
+        "AGENTS.md",
+        "README.md",
+        ".lint.json",
+        "scripts/lint.sh"
+      ],
+      "dependencies": [],
+      "resource": {
+        "class": "lint"
+      },
+      "timeout_seconds": 180,
+      "cache": {
+        "environment": [
+          "PATH",
+          "AGENTS_REPO"
+        ],
+        "replay": false
       }
     }
   ]
