@@ -71,6 +71,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          fetch-depth: 0
           persist-credentials: false
       - name: Fetch the toolkit
         uses: ./agents-toolkit-fetch
@@ -78,9 +79,18 @@ jobs:
           deploy-key: ${{ secrets.AGENTS_PACKAGE_DEPLOY_KEY }}
           upload: 'false'
       - name: Restore the toolkit
+        id: toolkit
         uses: ./agents-toolkit
       - name: Run the shared lint and format check
         run: bash scripts/lint.sh check
+      - name: Run the shared complexity check
+        if: ${{ !cancelled() && steps.toolkit.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: credential.helper
+          GIT_CONFIG_VALUE_0: '!gh auth git-credential'
+        run: bash scripts/check-complexity.sh
 
   toolkit-e2e:
     name: Toolkit end to end

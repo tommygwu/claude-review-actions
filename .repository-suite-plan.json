@@ -7,7 +7,8 @@
       "post-merge-cadence",
       "agents-census",
       "toolkit-actions",
-      "lint"
+      "lint",
+      "complexity"
     ],
     "full": [
       "node-test",
@@ -16,7 +17,8 @@
       "post-merge-cadence",
       "agents-census",
       "toolkit-actions",
-      "lint"
+      "lint",
+      "complexity"
     ],
     "optional": {}
   },
@@ -199,6 +201,29 @@
         "README.md",
         ".lint.json",
         "scripts/lint.sh"
+      ],
+      "dependencies": [],
+      "resource": {
+        "class": "lint"
+      },
+      "timeout_seconds": 180,
+      "cache": {
+        "environment": [
+          "PATH",
+          "AGENTS_REPO"
+        ],
+        "replay": false
+      }
+    },
+    {
+      "id": "complexity",
+      "command": [
+        "bash",
+        "scripts/check-complexity.sh"
+      ],
+      "inputs": [
+        ".complexity.json",
+        "scripts/check-complexity.sh"
       ],
       "dependencies": [],
       "resource": {
