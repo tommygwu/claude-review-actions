@@ -2,8 +2,8 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 
-// Claude Code Review failure classes, derived from the structured SDK message array the claude-code-action writes to its execution_file output. Downstream automation (github-fix) keys rerun decisions on this closed vocabulary, so
-// classification reads typed fields — never prose, never a model call.
+// claude-code-action writes structured SDK messages to its execution_file output.
+// github-fix relies on this closed vocabulary for reruns, so classification uses only typed fields.
 export const FAILURE_CLASSES = Object.freeze([
   "completed",
   "out-of-usage",
@@ -42,10 +42,11 @@ export function getErrorDetails(error) {
   };
 }
 
-// startup-failure does not prove the reviewer never started. It is the class
-// for "no classifiable execution output", and several causes share that shape:
-// the reviewer never started; usage exhaustion killed it before any usage signal was recorded; the step was cancelled; or the execution-file write itself failed. claude-code-action writes that file with whatever messages
-// accumulated — from its SDK catch handler on a thrown request, and from the post-loop path when the stream ends with no result — so a first-request refusal lands a literal "[]" or an init-only stream, exactly what a non-usage startup error lands. The refusal reason survives only as prose: the review step's job log ("SDK execution error: …") and its ::error:: annotation ("Action failed with error: …"). Neither is an action output, and neither is reachable from a later step in the same job.
+// startup-failure means there was no classifiable execution output.
+// The reviewer may not have started, usage may have run out before a signal, the step may have been cancelled, or the file write may have failed.
+// claude-code-action saves the messages it has when a request throws or the stream ends without a result.
+// A first-request refusal can therefore leave [] or only init messages, just like a non-usage startup error.
+// The refusal reason survives only in the step log and ::error:: annotation, not in an output a later step can read.
 //
 // Do not infer usage from message *shape* — no typed usage evidence exists on this path. verify-claude-review's annotation names the causes instead of asserting one.
 //

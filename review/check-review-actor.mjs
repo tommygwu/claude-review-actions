@@ -28,8 +28,7 @@ export function isAllowedBot(actor, allowedBots = ALLOWED_BOTS) {
   return allowedBots.map(normalize).includes(normalize(actor));
 }
 
-// "human" | "bot" | "unverified". Unverified never blocks: the upstream check
-// still runs and stays the authority.
+// "human" | "bot" | "unverified". If lookup cannot verify the actor, the upstream check still decides.
 export async function actorKind({ actor, apiUrl, token, fetchImpl = globalThis.fetch }) {
   if (typeof actor !== "string" || actor.trim() === "") {
     return "unverified";
