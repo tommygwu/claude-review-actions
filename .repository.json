@@ -95,6 +95,21 @@
           ".lint.json",
           "scripts/lint.sh"
         ]
+      },
+      "complexity": {
+        "lane": "fast",
+        "inputs": [
+          "**/*.js",
+          "**/*.jsx",
+          "**/*.mjs",
+          "**/*.cjs",
+          "**/*.ts",
+          "**/*.tsx",
+          "**/*.mts",
+          "**/*.cts",
+          ".complexity.json",
+          "scripts/check-complexity.sh"
+        ]
       }
     }
   },

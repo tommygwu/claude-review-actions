@@ -68,9 +68,12 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v7
         with:
+          fetch-depth: 0
           persist-credentials: false
       - name: Fetch the toolkit
         uses: ./agents-toolkit-fetch
@@ -81,6 +84,12 @@ jobs:
         uses: ./agents-toolkit
       - name: Run the shared lint and format check
         run: bash scripts/lint.sh check
+      - name: Configure authenticated Git fetches
+        run: |
+          gh --version
+          git config --global credential.helper '!gh auth git-credential'
+      - name: Run the shared complexity check
+        run: bash scripts/check-complexity.sh
 
   toolkit-e2e:
     name: Toolkit end to end

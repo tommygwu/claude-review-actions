@@ -17,6 +17,7 @@ Change them in the same commit as the behavior they describe; add no per-action 
 | Change the CI census | The README `agents-census` section, its [action.yml](agents-census/action.yml), `census.mjs`, suite-plan module, and tests, plus the `toolkit-census` job. |
 | Change a GitHub client | [lib/github-api.mjs](lib/github-api.mjs) serves cadence, census, and toolkit fetch. Read the affected callers and tests. |
 | Change lint rules or exceptions | [.lint.json](.lint.json) holds only local settings; the agents `lint` skill owns the shared rules, style, and tool versions. |
+| Change complexity exclusions | [.complexity.json](.complexity.json) holds only local exclusions; the agents `complexity` skill owns the shared scorer and limits. |
 | Change validation or runtime | [.repository.json](.repository.json), [.node-version](.node-version), [suite plan](.repository-suite-plan.json), and [CI](.github/workflows/test.yml). |
 
 The README's [best-effort review policy](README.md#best-effort-review-policy) is the only statement of success and red; link to it instead of restating it.
@@ -27,10 +28,10 @@ Cadence, run context, census, toolkit fetch, and toolkit restore provision their
 Run `bash "$HOME/.agents/skills/repository/action.sh" run --repo "$PWD" --scope changed` through the shared repository tools.
 Run full validation through the same shared command with `--scope full`.
 For standalone checks with the pinned Node, run `bash scripts/run-ci-checks.sh`.
-Use `--only node-test`, `--only ci-run-context`, `--only ci-run-context-schema`, `--only post-merge-cadence`, `--only agents-census`, `--only toolkit-actions`, or `--only lint` for focused reruns.
+Use `--only node-test`, `--only ci-run-context`, `--only ci-run-context-schema`, `--only post-merge-cadence`, `--only agents-census`, `--only toolkit-actions`, `--only lint`, or `--only complexity` for focused reruns.
 Changed validation selects units from declared inputs; shared tooling changes select all units.
 Public CI runs the test unit commands without access to the private toolkit; plan units stay keyless.
-The `lint` unit reads the shared check from `AGENTS_REPO` or `~/.agents`.
+The `lint` and `complexity` units read their shared checks from `AGENTS_REPO` or `~/.agents`.
 Only the `lint`, `toolkit-e2e`, `toolkit-census`, and Notion CI status jobs hold the agents read key.
 The `lint` job, the toolkit jobs, and the Notion initialize job run only on same-repository pull requests; the Notion complete job runs from `main`.
 This repository is public, so no workflow here uploads agents content: anyone signed in to GitHub can download its artifacts.
