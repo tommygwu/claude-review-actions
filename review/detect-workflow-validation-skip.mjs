@@ -6,18 +6,11 @@ import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 
-// claude-code-action exits success without running when its token exchange
-// reports "Workflow validation failed": the running workflow file differs from
-// the default branch's copy. It sets `skipped_due_to_workflow_validation_mismatch`
-// on its inner step, but the root action does not expose that output, so this
-// script infers the skip from what is exposed (see the README's workflow-skip detection section).
+// claude-code-action exits success without running when its token exchange reports "Workflow validation failed": the running workflow file differs from the default branch's copy. It sets `skipped_due_to_workflow_validation_mismatch` on its inner step, but the root action does not expose that output, so this script infers the skip from what is exposed (see the README's workflow-skip detection section).
 //
-// Verified against anthropics/claude-code-action src/entrypoints/run.ts and
-// src/github/token.ts at v1 (2026-09): with a non-empty prompt, the only path
-// that returns success without setting `conclusion` is the validation skip.
+// Verified against anthropics/claude-code-action src/entrypoints/run.ts and src/github/token.ts at v1 (2026-09): with a non-empty prompt, the only path that returns success without setting `conclusion` is the validation skip.
 
 export const SKIP_MARKER_FILENAME = "claude-review-skip.json";
-
 
 export function workflowPathFromRef(workflowRef, repository) {
   if (typeof workflowRef !== "string" || typeof repository !== "string" || repository === "") {
@@ -34,8 +27,7 @@ export function workflowPathFromRef(workflowRef, repository) {
 }
 
 // comparison.status: "differs" | "identical" | "unverified".
-// An unverified diff still means workflow-modified: the action already returned
-// success without running, which it only does on the validation skip.
+// An unverified diff still means workflow-modified: the action already returned success without running, which it only does on the validation skip.
 export function decideSkipReason({ promptPresent, comparison }) {
   if (!promptPresent) {
     return "not-executed";
@@ -45,11 +37,11 @@ export function decideSkipReason({ promptPresent, comparison }) {
 
 function localBlob({ ref, workflowPath, cwd }) {
   try {
-    const sha = execFileSync("git", ["rev-parse", "--verify", "--quiet", `${ref}:${workflowPath}`], {
-      cwd,
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-    }).trim();
+    const sha = execFileSync(
+      "git",
+      ["rev-parse", "--verify", "--quiet", `${ref}:${workflowPath}`],
+      { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }
+    ).trim();
     return sha === "" ? null : sha;
   } catch {
     return null;
@@ -80,9 +72,7 @@ async function apiBlob({ apiUrl, repository, ref, workflowPath, token, fetchImpl
   return body.sha;
 }
 
-// Mirrors the upstream check: the running workflow file (at workflow_sha) must
-// match the default branch. The default branch always resolves through the API
-// because a local remote-tracking ref can be stale.
+// Mirrors the upstream check: the running workflow file (at workflow_sha) must match the default branch. The default branch always resolves through the API because a local remote-tracking ref can be stale.
 export async function compareWorkflowFile({
   workflowPath,
   workflowSha,
@@ -95,7 +85,10 @@ export async function compareWorkflowFile({
   readLocalBlob = localBlob,
 }) {
   if (!workflowPath || !workflowSha || !defaultBranch) {
-    return { status: "unverified", detail: "workflow path, workflow SHA, or default branch is unknown" };
+    return {
+      status: "unverified",
+      detail: "workflow path, workflow SHA, or default branch is unknown",
+    };
   }
   try {
     const api = { apiUrl, repository, workflowPath, token, fetchImpl };
@@ -160,7 +153,10 @@ export async function main({ env, fetchImpl = globalThis.fetch, readLocalBlob = 
   return { reason, annotation: annotationFor({ reason, workflowPath, comparison }) };
 }
 
-if (typeof process.argv[1] === "string" && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (
+  typeof process.argv[1] === "string" &&
+  import.meta.url === pathToFileURL(process.argv[1]).href
+) {
   const { annotation } = await main({ env: process.env });
   process.stdout.write(`${annotation}\n`);
   process.exitCode = 1;

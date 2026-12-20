@@ -4,8 +4,8 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -20,7 +20,11 @@ const SKIP_RETRY_BACKOFF = `--import=data:text/javascript,${encodeURIComponent(`
   syncBuiltinESMExports();
 `)}`;
 
-function comment({ login = "claude[bot]", body = `# Code Review\n${MARKER}`, at = START + 5 } = {}) {
+function comment({
+  login = "claude[bot]",
+  body = `# Code Review\n${MARKER}`,
+  at = START + 5,
+} = {}) {
   return { user: { login }, body, created_at: new Date(at * 1000).toISOString() };
 }
 
@@ -85,8 +89,17 @@ async function runEvaluate(stepEnv, reply = () => ({})) {
   const attempts = [];
   const server = createServer((request, response) => {
     const url = new URL(request.url);
-    const { status = 200, headers = {}, body = "[]", disconnect = false } = reply(url, attempts.length);
-    attempts.push({ path: url.pathname + url.search, status, authorization: request.headers.authorization });
+    const {
+      status = 200,
+      headers = {},
+      body = "[]",
+      disconnect = false,
+    } = reply(url, attempts.length);
+    attempts.push({
+      path: url.pathname + url.search,
+      status,
+      authorization: request.headers.authorization,
+    });
     if (disconnect) {
       request.socket.destroy();
       return;
@@ -149,48 +162,74 @@ const USAGE_REJECTED = [
 
 describe("verify-claude-review", () => {
   it("labels a successful review that posted nothing never-posted", async () => {
-    // openclaw-cake#413 run 40722142710: the review step succeeded, posted
-    // nothing, and the old guard skipped the classifier, leaving `unknown`.
+    // openclaw-cake#413 run 40722142710: the review step succeeded, posted nothing, and the old guard skipped the classifier, leaving `unknown`.
     const { output, attempts } = await runEvaluate(env({ reviewOutcome: "success" }));
     assert.equal(output, "class=never-posted\n");
-    assert.deepEqual(attempts.map(({ status }) => status), [200]);
+    assert.deepEqual(
+      attempts.map(({ status }) => status),
+      [200]
+    );
     assert.match(reportFailure(output), /^::error::.*posted no review comment\b/);
   });
 
   it("classifies a skipped review with no start time instead of labeling it unknown", async () => {
-    // ampedrevenue/databakes#36: a failed checkout left start_ts empty and
-    // skipped the review step; `unknown` hid a rerunnable startup-failure.
-    assert.equal((await runEvaluate(env({ reviewOutcome: "skipped", startTs: "" }))).output, "class=startup-failure\n");
+    // ampedrevenue/databakes#36: a failed checkout left start_ts empty and skipped the review step; `unknown` hid a rerunnable startup-failure.
+    assert.equal(
+      (await runEvaluate(env({ reviewOutcome: "skipped", startTs: "" }))).output,
+      "class=startup-failure\n"
+    );
   });
 
   it("keeps unknown for a successful review with no start time", async () => {
-    assert.equal(await classOf({ comments: [comment()], reviewOutcome: "success", startTs: "" }), "unknown");
+    assert.equal(
+      await classOf({ comments: [comment()], reviewOutcome: "success", startTs: "" }),
+      "unknown"
+    );
   });
 
   it("passes a posted comment even when the review step then failed", async () => {
-    assert.equal(await classOf({ comments: [comment()], reviewOutcome: "failure", execution: USAGE_REJECTED }), "");
+    assert.equal(
+      await classOf({ comments: [comment()], reviewOutcome: "failure", execution: USAGE_REJECTED }),
+      ""
+    );
   });
 
   it("keeps the classifier class for a failed review that posted nothing", async () => {
-    assert.equal(await classOf({ comments: [], reviewOutcome: "failure", execution: USAGE_REJECTED }), "out-of-usage");
+    assert.equal(
+      await classOf({ comments: [], reviewOutcome: "failure", execution: USAGE_REJECTED }),
+      "out-of-usage"
+    );
   });
 
   it("reads the skip marker so a workflow self-edit stays workflow-modified", async () => {
-    writeFileSync(path.join(dir, "claude-review-skip.json"), JSON.stringify({ reason: "workflow-modified" }));
+    writeFileSync(
+      path.join(dir, "claude-review-skip.json"),
+      JSON.stringify({ reason: "workflow-modified" })
+    );
     assert.equal(await classOf({ comments: [], reviewOutcome: "failure" }), "workflow-modified");
   });
 
   it("passes a review after a transient lookup failure without requiring the run marker", async () => {
-    const { output, attempts, stdout } = await runEvaluate(env({ reviewOutcome: "success" }), (_request, index) =>
-      index === 0 ? { status: 503 } : { body: JSON.stringify([comment({ body: "# Code Review" })]) });
-    assert.deepEqual(attempts.map(({ status }) => status), [503, 200]);
+    const { output, attempts, stdout } = await runEvaluate(
+      env({ reviewOutcome: "success" }),
+      (_request, index) =>
+        index === 0
+          ? { status: 503 }
+          : { body: JSON.stringify([comment({ body: "# Code Review" })]) }
+    );
+    assert.deepEqual(
+      attempts.map(({ status }) => status),
+      [503, 200]
+    );
     assert.equal(output, "class=\n");
     assert.match(stdout, /none carries this run's marker/);
   });
 
   it("retries an interrupted GitHub CLI request through the runner's proxy", async () => {
-    const { output, attempts, stderr } = await runEvaluate(env({ reviewOutcome: "success" }), (_url, index) =>
-      index === 0 ? { disconnect: true } : { body: JSON.stringify([comment()]) });
+    const { output, attempts, stderr } = await runEvaluate(
+      env({ reviewOutcome: "success" }),
+      (_url, index) => (index === 0 ? { disconnect: true } : { body: JSON.stringify([comment()]) })
+    );
     assert.equal(attempts.length, 2);
     assert.match(attempts[1].authorization, /^(?:token|bearer) test-token$/i);
     assert.match(stderr, /rereading .* after TypeError/);
@@ -198,17 +237,33 @@ describe("verify-claude-review", () => {
   });
 
   it("reports unavailable verification after the next page fails three times, even with a review on page one", async () => {
-    const { output, attempts } = await runEvaluate(env({ reviewOutcome: "success" }), (request, index) =>
-      index === 0 ? nextCommentsPage(request, [comment()]) : { status: 503 });
-    assert.deepEqual(attempts.map(({ status }) => status), [200, 503, 503, 503]);
-    assert.deepEqual(attempts.slice(1).map(({ path }) => new URLSearchParams(path.split("?")[1]).get("page")), ["2", "2", "2"]);
+    const { output, attempts } = await runEvaluate(
+      env({ reviewOutcome: "success" }),
+      (request, index) => (index === 0 ? nextCommentsPage(request, [comment()]) : { status: 503 })
+    );
+    assert.deepEqual(
+      attempts.map(({ status }) => status),
+      [200, 503, 503, 503]
+    );
+    assert.deepEqual(
+      attempts.slice(1).map(({ path }) => new URLSearchParams(path.split("?")[1]).get("page")),
+      ["2", "2", "2"]
+    );
     assert.equal(output, "class=unknown\nverification_unavailable=true\n");
-    assert.match(reportFailure(output), /^::error::could not verify\b.*\bevidence is unavailable\b/);
+    assert.match(
+      reportFailure(output),
+      /^::error::could not verify\b.*\bevidence is unavailable\b/
+    );
   });
 
   it("does not retry an HTTP 404 comment lookup", async () => {
-    const { output, attempts } = await runEvaluate(env({ reviewOutcome: "success" }), () => ({ status: 404 }));
-    assert.deepEqual(attempts.map(({ status }) => status), [404]);
+    const { output, attempts } = await runEvaluate(env({ reviewOutcome: "success" }), () => ({
+      status: 404,
+    }));
+    assert.deepEqual(
+      attempts.map(({ status }) => status),
+      [404]
+    );
     assert.equal(output, "class=unknown\nverification_unavailable=true\n");
   });
 
@@ -216,21 +271,28 @@ describe("verify-claude-review", () => {
     const forged = [comment({ login: "octocat" }), comment({ at: START - 1 })];
     assert.equal(await classOf({ comments: forged, reviewOutcome: "success" }), "never-posted");
     const { output } = await runEvaluate(env({ reviewOutcome: "failure" }), (request, index) =>
-      index === 0 ? nextCommentsPage(request, forged) : { body: JSON.stringify([comment()]) });
+      index === 0 ? nextCommentsPage(request, forged) : { body: JSON.stringify([comment()]) }
+    );
     assert.equal(output, "class=\n");
   });
 
   it("follows a numeric next-page link after confirming the repository ID", async () => {
-    const { output, attempts } = await runEvaluate(env({ reviewOutcome: "success" }), (url, index) => {
-      if (index === 0) return nextCommentsPage(url, [], "/repositories/42/issues/1/comments");
-      if (index === 1) return { body: JSON.stringify({ id: 42 }) };
-      return { body: JSON.stringify([comment()]) };
-    });
-    assert.deepEqual(attempts.map(({ path }) => path), [
-      "/repos/acme/app/issues/1/comments?per_page=100",
-      "/repos/acme/app",
-      "/repositories/42/issues/1/comments?per_page=100&page=2",
-    ]);
+    const { output, attempts } = await runEvaluate(
+      env({ reviewOutcome: "success" }),
+      (url, index) => {
+        if (index === 0) return nextCommentsPage(url, [], "/repositories/42/issues/1/comments");
+        if (index === 1) return { body: JSON.stringify({ id: 42 }) };
+        return { body: JSON.stringify([comment()]) };
+      }
+    );
+    assert.deepEqual(
+      attempts.map(({ path }) => path),
+      [
+        "/repos/acme/app/issues/1/comments?per_page=100",
+        "/repos/acme/app",
+        "/repositories/42/issues/1/comments?per_page=100&page=2",
+      ]
+    );
     assert.equal(output, "class=\n");
   });
 
@@ -238,11 +300,20 @@ describe("verify-claude-review", () => {
     ["another repository", `<${API_URL}/repositories/43/issues/1/comments?page=2>; rel="next"`, 2],
     ["another issue", `<${API_URL}/repositories/42/issues/2/comments?page=2>; rel="next"`, 1],
     ["a malformed header", `not a link; rel="next"`, 1],
-    ["multiple next links", `<${API_URL}/repos/acme/app/issues/1/comments?page=2>; rel="next", <${API_URL}/repos/acme/app/issues/1/comments?page=3>; rel="next"`, 1],
+    [
+      "multiple next links",
+      `<${API_URL}/repos/acme/app/issues/1/comments?page=2>; rel="next", <${API_URL}/repos/acme/app/issues/1/comments?page=3>; rel="next"`,
+      1,
+    ],
   ]) {
     it(`rejects ${name} even when page one contains a review`, async () => {
-      const { output, attempts } = await runEvaluate(env({ reviewOutcome: "success" }), (_url, index) =>
-        index === 0 ? { headers: { Link: link }, body: JSON.stringify([comment()]) } : { body: JSON.stringify({ id: 42 }) });
+      const { output, attempts } = await runEvaluate(
+        env({ reviewOutcome: "success" }),
+        (_url, index) =>
+          index === 0
+            ? { headers: { Link: link }, body: JSON.stringify([comment()]) }
+            : { body: JSON.stringify({ id: 42 }) }
+      );
       assert.equal(attempts.length, requests);
       if (requests === 2) assert.equal(attempts[1].path, "/repos/acme/app");
       assert.equal(output, "class=unknown\nverification_unavailable=true\n");
@@ -250,17 +321,21 @@ describe("verify-claude-review", () => {
   }
 
   it("keeps the transcript of a failed dry-run review and stays green", async () => {
-    // ampedrevenue/hcos (task 408557c1): a dry run renders instead of posting,
-    // so a failed render left no transcript once hcos dropped its own upload.
+    // ampedrevenue/hcos (task 408557c1): a dry run renders instead of posting, so a failed render left no transcript once hcos dropped its own upload.
     for (const reviewOutcome of ["failure", "success"]) {
-      const { output, attempts } = await runEvaluate({ ...env({ reviewOutcome }), EXPECT_COMMENT: "false" });
+      const { output, attempts } = await runEvaluate({
+        ...env({ reviewOutcome }),
+        EXPECT_COMMENT: "false",
+      });
       assert.equal(output, `class=\nkeep_transcript=${reviewOutcome === "failure"}\n`);
       assert.equal(attempts.length, 0);
     }
   });
 
   it("fails closed on an unparseable comments payload", async () => {
-    const { output, attempts } = await runEvaluate(env({ reviewOutcome: "success" }), () => ({ body: "not json" }));
+    const { output, attempts } = await runEvaluate(env({ reviewOutcome: "success" }), () => ({
+      body: "not json",
+    }));
     assert.equal(attempts.length, 1);
     assert.equal(output, "class=unknown\nverification_unavailable=true\n");
   });

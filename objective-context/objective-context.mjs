@@ -21,60 +21,74 @@ function visibleLines(markdown) {
   let fence = null;
   let comment = false;
   let consumedThrough = -1;
-  return markdown.replace(/\r\n?/g, "\n").split("\n").map((line, index, lines) => {
-    if (index <= consumedThrough) return "";
-    if (fence) {
-      const closing = line.match(/^( *)(`{3,}|~{3,})\s*$/);
-      if (closing && closing[1].length >= fence.indentation && closing[1].length <= fence.indentation + 3
-          && closing[2][0] === fence.marker[0] && closing[2].length >= fence.marker.length) fence = null;
-      return "";
-    }
-    const opening = !comment && openingFence(line);
-    if (opening) {
-      fence = opening;
-      return "";
-    }
-    let visible = "";
-    let cursor = 0;
-    while (cursor < line.length) {
-      const next = comment ? /-->/g : /<!--|`+/g;
-      next.lastIndex = cursor;
-      const marker = next.exec(line);
-      if (!marker) {
-        if (!comment) visible += line.slice(cursor);
-        break;
+  return markdown
+    .replace(/\r\n?/g, "\n")
+    .split("\n")
+    .map((line, index, lines) => {
+      if (index <= consumedThrough) return "";
+      if (fence) {
+        const closing = line.match(/^( *)(`{3,}|~{3,})\s*$/);
+        if (
+          closing &&
+          closing[1].length >= fence.indentation &&
+          closing[1].length <= fence.indentation + 3 &&
+          closing[2][0] === fence.marker[0] &&
+          closing[2].length >= fence.marker.length
+        )
+          fence = null;
+        return "";
       }
-      if (!comment) visible += line.slice(cursor, marker.index);
-      cursor = marker.index + marker[0].length;
-      if (marker[0][0] === "`") {
-        let end = codeSpanEnd(line, cursor, marker[0]);
-        if (end < 0) {
-          let continued = line;
-          for (let next = Math.max(index, consumedThrough) + 1;
-            next < lines.length && /^(?: {2,}|\t)\S/.test(lines[next]) && !heading(lines[next]); next += 1) {
-            continued += `\n${lines[next]}`;
-            end = codeSpanEnd(continued, cursor, marker[0]);
-            if (end >= 0) {
-              line = continued;
-              consumedThrough = next;
-              break;
+      const opening = !comment && openingFence(line);
+      if (opening) {
+        fence = opening;
+        return "";
+      }
+      let visible = "";
+      let cursor = 0;
+      while (cursor < line.length) {
+        const next = comment ? /-->/g : /<!--|`+/g;
+        next.lastIndex = cursor;
+        const marker = next.exec(line);
+        if (!marker) {
+          if (!comment) visible += line.slice(cursor);
+          break;
+        }
+        if (!comment) visible += line.slice(cursor, marker.index);
+        cursor = marker.index + marker[0].length;
+        if (marker[0][0] === "`") {
+          let end = codeSpanEnd(line, cursor, marker[0]);
+          if (end < 0) {
+            let continued = line;
+            for (
+              let next = Math.max(index, consumedThrough) + 1;
+              next < lines.length && /^(?: {2,}|\t)\S/.test(lines[next]) && !heading(lines[next]);
+              next += 1
+            ) {
+              continued += `\n${lines[next]}`;
+              end = codeSpanEnd(continued, cursor, marker[0]);
+              if (end >= 0) {
+                line = continued;
+                consumedThrough = next;
+                break;
+              }
             }
           }
+          cursor = end < 0 ? cursor : end;
+          visible += line.slice(marker.index, cursor);
+        } else {
+          comment = !comment;
         }
-        cursor = end < 0 ? cursor : end;
-        visible += line.slice(marker.index, cursor);
-      } else {
-        comment = !comment;
       }
-    }
-    fence = openingFence(visible);
-    return fence ? "" : visible;
-  });
+      fence = openingFence(visible);
+      return fence ? "" : visible;
+    });
 }
 
 function heading(line) {
   const match = line.match(/^ {0,3}(#{1,6})(?:[ \t]+(.*?))?[ \t]*$/);
-  return match ? { level: match[1].length, title: (match[2] ?? "").replace(/[ \t]+#+[ \t]*$/, "") } : null;
+  return match
+    ? { level: match[1].length, title: (match[2] ?? "").replace(/[ \t]+#+[ \t]*$/, "") }
+    : null;
 }
 
 function sections(lines, level, title) {
@@ -110,7 +124,8 @@ function bullets(lines) {
 function bulletSection(intent, title) {
   const matches = sections(intent, 3, title);
   if (!matches.length) return { present: false, valid: false, bullets: [] };
-  if (matches.length > 1) return { present: true, valid: false, bullets: [], error: "duplicate-heading" };
+  if (matches.length > 1)
+    return { present: true, valid: false, bullets: [], error: "duplicate-heading" };
   const values = bullets(matches[0]);
   const isNone = (value) => /^(?:none|n\/a|not applicable)\.?$/i.test(value);
   return {
@@ -156,7 +171,8 @@ export function extractObjectiveContext(markdown) {
   ];
   const fallback = promised.present || duplicateIntent ? [] : fallbackCandidates(lines);
   return {
-    source: promised.present || duplicateIntent ? "structured" : fallback.length ? "fallback" : "none",
+    source:
+      promised.present || duplicateIntent ? "structured" : fallback.length ? "fallback" : "none",
     hasStructuredSections: promised.present || nonGoals.present,
     promisedBehaviors: duplicateIntent ? [] : promised.bullets,
     nonGoals: duplicateIntent ? [] : nonGoals.bullets,
@@ -171,7 +187,10 @@ export function extractObjectiveContext(markdown) {
 
 export function renderObjective(context) {
   const lines = [`Objective source: ${context.source}`];
-  if (context.errors.length) lines.push(`Extraction errors: ${context.errors.join(", ")}. Do not treat malformed objectives as verified compliance.`);
+  if (context.errors.length)
+    lines.push(
+      `Extraction errors: ${context.errors.join(", ")}. Do not treat malformed objectives as verified compliance.`
+    );
   for (const [title, values] of [
     ["Acceptance Criteria", context.promisedBehaviors],
     ["Non-goals", context.nonGoals],
@@ -180,7 +199,9 @@ export function renderObjective(context) {
     if (values.length) lines.push(`### ${title}`, ...values.map((value) => `- ${value}`));
   }
   if (!context.promisedBehaviors.length && !context.fallbackCandidates.length) {
-    lines.push("No checkable positive objective was extracted; this is not proof of compliance. Check any non-goals listed above.");
+    lines.push(
+      "No checkable positive objective was extracted; this is not proof of compliance. Check any non-goals listed above."
+    );
   }
   return lines.join("\n");
 }
@@ -188,10 +209,16 @@ export function renderObjective(context) {
 function main() {
   if (!process.env.GITHUB_OUTPUT) throw new Error("GITHUB_OUTPUT is required");
   const context = extractObjectiveContext(process.env.PR_BODY ?? "");
-  const outputs = { context: JSON.stringify(context), objective: renderObjective(context), source: context.source };
+  const outputs = {
+    context: JSON.stringify(context),
+    objective: renderObjective(context),
+    source: context.source,
+  };
   const records = Object.entries(outputs).map(([name, value]) => {
     let delimiter;
-    do { delimiter = `objective_${randomUUID()}`; } while (value.split("\n").includes(delimiter));
+    do {
+      delimiter = `objective_${randomUUID()}`;
+    } while (value.split("\n").includes(delimiter));
     return `${name}<<${delimiter}\n${value}\n${delimiter}\n`;
   });
   appendFileSync(process.env.GITHUB_OUTPUT, records.join(""));

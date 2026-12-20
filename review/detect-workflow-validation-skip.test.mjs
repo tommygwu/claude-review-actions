@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
 
 import {
   annotationFor,
@@ -50,7 +50,10 @@ describe("workflowPathFromRef", () => {
   });
 
   it("matches the repository case-insensitively", () => {
-    assert.equal(workflowPathFromRef("O/R/.github/workflows/a.yml@refs/heads/x", "o/r"), ".github/workflows/a.yml");
+    assert.equal(
+      workflowPathFromRef("O/R/.github/workflows/a.yml@refs/heads/x", "o/r"),
+      ".github/workflows/a.yml"
+    );
   });
 
   it("returns null for a ref from another repository — never compare the wrong file", () => {
@@ -61,9 +64,17 @@ describe("workflowPathFromRef", () => {
 describe("compareWorkflowFile", () => {
   it("reports differs when the running file's blob is not the default branch's", async () => {
     const { fetchImpl, calls } = apiReturning({ main: "blob-main" });
-    const result = await compareWorkflowFile({ ...base, fetchImpl, readLocalBlob: () => "blob-pr" });
+    const result = await compareWorkflowFile({
+      ...base,
+      fetchImpl,
+      readLocalBlob: () => "blob-pr",
+    });
     assert.equal(result.status, "differs");
-    assert.deepEqual(calls, ["main"], "a local blob for the immutable workflow SHA must skip its API call");
+    assert.deepEqual(
+      calls,
+      ["main"],
+      "a local blob for the immutable workflow SHA must skip its API call"
+    );
   });
 
   it("falls back to the API for the running file when the checkout lacks it", async () => {
@@ -74,22 +85,38 @@ describe("compareWorkflowFile", () => {
   });
 
   it("reads the running file's blob from the local checkout with real git", async () => {
-    const localSha = execFileSync("git", ["rev-parse", "HEAD:review/action.yml"], { cwd: HERE, encoding: "utf8" }).trim();
+    const localSha = execFileSync("git", ["rev-parse", "HEAD:review/action.yml"], {
+      cwd: HERE,
+      encoding: "utf8",
+    }).trim();
     const { fetchImpl, calls } = apiReturning({ main: localSha });
-    const result = await compareWorkflowFile({ ...base, workflowPath: "review/action.yml", workflowSha: "HEAD", fetchImpl });
+    const result = await compareWorkflowFile({
+      ...base,
+      workflowPath: "review/action.yml",
+      workflowSha: "HEAD",
+      fetchImpl,
+    });
     assert.equal(result.status, "identical");
     assert.deepEqual(calls, ["main"]);
   });
 
   it("reports differs when the default branch has no such file — the PR adds the workflow", async () => {
     const { fetchImpl } = apiReturning({});
-    const result = await compareWorkflowFile({ ...base, fetchImpl, readLocalBlob: () => "blob-pr" });
+    const result = await compareWorkflowFile({
+      ...base,
+      fetchImpl,
+      readLocalBlob: () => "blob-pr",
+    });
     assert.equal(result.status, "differs");
   });
 
   it("reports unverified, not identical, when the API fails", async () => {
     const { fetchImpl } = apiReturning({ main: 403 });
-    const result = await compareWorkflowFile({ ...base, fetchImpl, readLocalBlob: () => "blob-pr" });
+    const result = await compareWorkflowFile({
+      ...base,
+      fetchImpl,
+      readLocalBlob: () => "blob-pr",
+    });
     assert.equal(result.status, "unverified");
     assert.match(result.detail, /403/);
   });
@@ -98,7 +125,10 @@ describe("compareWorkflowFile", () => {
 describe("decideSkipReason", () => {
   it("names workflow-modified for a differing or unverifiable file", () => {
     for (const status of ["differs", "unverified"]) {
-      assert.equal(decideSkipReason({ promptPresent: true, comparison: { status } }), "workflow-modified");
+      assert.equal(
+        decideSkipReason({ promptPresent: true, comparison: { status } }),
+        "workflow-modified"
+      );
     }
   });
 
@@ -138,7 +168,10 @@ describe("review/action.yml wiring", () => {
     const actor = steps.findIndex((step) => step.startsWith("actor\n"));
     const review = steps.findIndex((step) => step.startsWith("review\n"));
     assert.ok(actor > 0 && review > actor, "the actor check must run before the reviewer");
-    assert.match(steps[review], /^\s+allowed_bots: \$\{\{ steps\.actor\.outputs\.allowed_bots \}\}$/m);
+    assert.match(
+      steps[review],
+      /^\s+allowed_bots: \$\{\{ steps\.actor\.outputs\.allowed_bots \}\}$/m
+    );
   });
 
   it("gates the skip check on a missing conclusion so a normal run never reaches it", () => {
@@ -147,6 +180,9 @@ describe("review/action.yml wiring", () => {
       actionYml,
       /if: success\(\) && steps\.review\.outputs\.conclusion == '' && steps\.review\.outputs\.execution_file == ''/
     );
-    assert.match(actionYml, /value: \$\{\{ steps\.actor\.outputs\.skip_reason \|\| steps\.skip-check\.outputs\.skip_reason \}\}/);
+    assert.match(
+      actionYml,
+      /value: \$\{\{ steps\.actor\.outputs\.skip_reason \|\| steps\.skip-check\.outputs\.skip_reason \}\}/
+    );
   });
 });

@@ -15,10 +15,7 @@ export function preparePermissions(allowedTools, reviewFile) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const reviewFile = process.env.REVIEW_FILE ?? "";
-  const allowedTools = preparePermissions(
-    process.env.ALLOWED_TOOLS ?? "",
-    reviewFile,
-  );
+  const allowedTools = preparePermissions(process.env.ALLOWED_TOOLS ?? "", reviewFile);
   if (reviewFile !== "") {
     const workspace = process.env.GITHUB_WORKSPACE;
     if (!workspace || realpathSync(workspace) !== process.cwd()) {
