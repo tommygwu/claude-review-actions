@@ -28,8 +28,7 @@
       ".repository-suite-plan.json",
       "scripts/*",
       ".github/workflows/test.yml",
-      ".github/workflows/release.yml",
-      ".githooks/**"
+      ".github/workflows/release.yml"
     ],
     "inert": [
       ".gitignore",
