@@ -28,8 +28,7 @@
       ".repository-suite-plan.json",
       "scripts/*",
       ".github/workflows/test.yml",
-      ".github/workflows/release.yml",
-      ".githooks/**"
+      ".github/workflows/release.yml"
     ],
     "inert": [
       ".gitignore",
@@ -92,8 +91,7 @@
           "**/*.mjs",
           "**/*.mts",
           "**/*.md",
-          ".lint.json",
-          "scripts/lint.sh"
+          ".lint.json"
         ]
       },
       "complexity": {
@@ -107,8 +105,7 @@
           "**/*.tsx",
           "**/*.mts",
           "**/*.cts",
-          ".complexity.json",
-          "scripts/check-complexity.sh"
+          ".complexity.json"
         ]
       }
     }

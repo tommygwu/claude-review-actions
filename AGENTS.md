@@ -31,10 +31,10 @@ For standalone checks with the pinned Node, run `bash scripts/run-ci-checks.sh`.
 Use `--only node-test`, `--only ci-run-context`, `--only ci-run-context-schema`, `--only post-merge-cadence`, `--only agents-census`, `--only toolkit-actions`, `--only lint`, or `--only complexity` for focused reruns.
 Changed validation selects units from the gate patterns in `.repository.json`; shared tooling changes select all units.
 Public CI runs the test unit commands without access to the private toolkit; plan units stay keyless.
-The `lint` and `complexity` units read their shared checks from `AGENTS_REPO` or `~/.agents`.
+The `lint` and `complexity` units run their shared checks directly from the selected agents toolkit.
 Only the `lint`, `toolkit-e2e`, `toolkit-census`, and Notion CI status jobs hold the agents read key.
 The `lint` job, the toolkit jobs, and the Notion initialize job run only on same-repository pull requests; the Notion complete job runs from `main`.
-After toolkit restore, the `lint` job reports lint and complexity failures independently. The job keeps the existing fork, Dependabot, and test-cadence restrictions.
+After toolkit restore, the `lint` job runs the `lint` and `complexity` suite units independently. The job keeps the existing fork, Dependabot, and test-cadence restrictions.
 This repository is public, so no workflow here uploads agents content: anyone signed in to GitHub can download its artifacts.
 The shared repository command owns toolkit selection.
 The plan declares available units, filters selected units, and controls pass replay. The public test suites use the pinned Node without installing dependencies.

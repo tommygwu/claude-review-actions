@@ -82,7 +82,7 @@ jobs:
         id: toolkit
         uses: ./agents-toolkit
       - name: Run the shared lint and format check
-        run: bash scripts/lint.sh check
+        run: bash "$AGENTS_REPO/skills/governed-gates/scripts/execute-plan.sh" --plan .repository-suite-plan.json --scope full --optional lint
       - name: Run the shared complexity check
         if: ${{ !cancelled() && steps.toolkit.outcome == 'success' }}
         env:
@@ -90,7 +90,7 @@ jobs:
           GIT_CONFIG_COUNT: '1'
           GIT_CONFIG_KEY_0: credential.helper
           GIT_CONFIG_VALUE_0: '!gh auth git-credential'
-        run: bash scripts/check-complexity.sh
+        run: bash "$AGENTS_REPO/skills/governed-gates/scripts/execute-plan.sh" --plan .repository-suite-plan.json --scope full --optional complexity
 
   toolkit-e2e:
     name: Toolkit end to end

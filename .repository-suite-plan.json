@@ -20,7 +20,24 @@
       "lint",
       "complexity"
     ],
-    "optional": {}
+    "optional": {
+      "lint": {
+        "changed": [
+          "lint"
+        ],
+        "full": [
+          "lint"
+        ]
+      },
+      "complexity": {
+        "changed": [
+          "complexity"
+        ],
+        "full": [
+          "complexity"
+        ]
+      }
+    }
   },
   "units": [
     {
@@ -184,7 +201,7 @@
       "id": "lint",
       "command": [
         "bash",
-        "scripts/lint.sh",
+        "{toolkit}/skills/lint/action.sh",
         "check"
       ],
       "inputs": [
@@ -199,8 +216,7 @@
         "verify-claude-review",
         "AGENTS.md",
         "README.md",
-        ".lint.json",
-        "scripts/lint.sh"
+        ".lint.json"
       ],
       "dependencies": [],
       "resource": {
@@ -209,21 +225,22 @@
       "timeout_seconds": 180,
       "cache": {
         "environment": [
-          "PATH",
-          "AGENTS_REPO"
-        ],
-        "replay": false
+          "PATH"
+        ]
       }
     },
     {
       "id": "complexity",
       "command": [
         "bash",
-        "scripts/check-complexity.sh"
+        "{toolkit}/skills/complexity/action.sh",
+        "check",
+        "--repo",
+        ".",
+        "--committed"
       ],
       "inputs": [
-        ".complexity.json",
-        "scripts/check-complexity.sh"
+        ".complexity.json"
       ],
       "dependencies": [],
       "resource": {
@@ -232,8 +249,7 @@
       "timeout_seconds": 180,
       "cache": {
         "environment": [
-          "PATH",
-          "AGENTS_REPO"
+          "PATH"
         ],
         "replay": false
       }
