@@ -337,16 +337,7 @@ export async function workflow(input, api, writer) {
     const units = pending.includes(report)
       ? suitePlanUnits(reports, report, env.REPORT_DOWNLOAD_OUTCOME)
       : [];
-    writeSuitePlanRecords(
-      pending,
-      report,
-      units,
-      selections,
-      currentJob,
-      env,
-      output,
-      writer.writeCiCensus
-    );
+    writeSuitePlanRecords(pending, report, units, selections, currentJob, env, output, writer);
   } else {
     const code = writer.main(
       [

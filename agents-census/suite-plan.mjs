@@ -296,7 +296,7 @@ export function writeSuitePlanRecords(
   currentJob,
   env,
   output,
-  writeCiCensus
+  { ciFileName, writeCensus }
 ) {
   const selected = jobs.filter((job) => job.conclusion !== "skipped");
   const names = selected.map((job) => `${reportSlug(job.name)}:${job.run_attempt}`);
@@ -318,6 +318,6 @@ export function writeSuitePlanRecords(
         expectedIds.size > 0 &&
         (units.length !== expectedIds.size || units.some((unit) => !expectedIds.has(unit.id)));
     }
-    console.log(writeCiCensus(census, output));
+    console.log(writeCensus(census, join(output, ciFileName(job.name, job.run_attempt))));
   }
 }
