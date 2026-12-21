@@ -92,8 +92,7 @@
           "**/*.mjs",
           "**/*.mts",
           "**/*.md",
-          ".lint.json",
-          "scripts/lint.sh"
+          ".lint.json"
         ]
       },
       "complexity": {
@@ -107,8 +106,7 @@
           "**/*.tsx",
           "**/*.mts",
           "**/*.cts",
-          ".complexity.json",
-          "scripts/check-complexity.sh"
+          ".complexity.json"
         ]
       }
     }

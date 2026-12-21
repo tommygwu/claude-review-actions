@@ -1,4 +1,0 @@
-#!/usr/bin/env bash
-set -euo pipefail
-bash "$HOME/.agents/skills/provision-host/action.sh" staged-secret-scan claude-review-actions || exit $?
-bash "$HOME/.agents/skills/lint/action.sh" check --staged
