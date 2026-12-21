@@ -108,7 +108,7 @@ Job rules:
 
 ## review
 
-Runs `anthropics/claude-code-action@v1` with `--model claude-opus-5-5`.
+Runs `anthropics/claude-code-action@v1` with `--model claude-opus-5-6`.
 It permits `dependabot[bot]` and `google-labs-stitch[bot]` to start reviews; [the actor check](#actor-check) owns that allow list.
 It disables the `Agent` and `Task` tools because background subagents can leave the headless reviewer waiting without posting.
 The caller owns the prompt, token, additional tools, and step environment.
