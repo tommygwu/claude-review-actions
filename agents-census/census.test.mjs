@@ -39,7 +39,10 @@ const noWriter = {
   main() {
     assert.fail("legacy writer called before validation");
   },
-  writeCiCensus() {
+  ciFileName() {
+    assert.fail("suite-plan writer called before validation");
+  },
+  writeCensus() {
     assert.fail("suite-plan writer called before validation");
   },
 };
