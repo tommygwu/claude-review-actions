@@ -16,9 +16,7 @@
     "suite_plan": ".repository-suite-plan.json"
   },
   "capabilities": [],
-  "ci": {
-    "push": null
-  },
+  "ci_incidents": { "workflows": [{ "name": "Test", "events": ["push"] }] },
   "gates": {
     "shared": [
       ".node-version",
@@ -27,8 +25,7 @@
       ".github/workflows/notion-ci-status-writer.yml",
       ".repository-suite-plan.json",
       "scripts/*",
-      ".github/workflows/test.yml",
-      ".github/workflows/release.yml"
+      ".github/workflows/test.yml"
     ],
     "inert": [
       ".gitignore",

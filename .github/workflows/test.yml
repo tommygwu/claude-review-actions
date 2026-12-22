@@ -1,6 +1,8 @@
 name: Test
 
 on:
+  push:
+    branches: [main]
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, closed, labeled]
 
@@ -8,8 +10,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}${{ github.event.pull_request.draft && format('-draft-{0}', github.run_id) || github.event.action == 'labeled' && github.event.label.name != 'run-ci-tests' && format('-label-{0}', github.run_id) || '' }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event_name == 'push' && format('push-{0}', github.run_id) || github.event.pull_request.number }}${{ github.event.pull_request.draft && format('-draft-{0}', github.run_id) || github.event.action == 'labeled' && github.event.label.name != 'run-ci-tests' && format('-label-{0}', github.run_id) || '' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   post-merge-config:
@@ -25,6 +27,9 @@ jobs:
       - uses: ./.github/actions/post-merge-cadence
         id: cadence
         with:
+          # Every release needs these tests, so no repository variable turns them off.
+          post-merge-ci: 'true'
+          cadence: every-merge
           github-token: ${{ github.token }}
           review-exempt-authors: dependabot[bot]
 
@@ -57,15 +62,16 @@ jobs:
         if: always()
         run: node --test agents-toolkit-fetch/fetch.test.mjs agents-toolkit/restore.test.mjs
 
-  # The read key is used only on same-repository pull requests, and no job here uploads agents content:
+  # The read key is used only on pushes to main and same-repository pull requests, and no job here uploads agents content:
   # anyone signed in to GitHub can download a public repository's artifacts.
   lint:
     name: Lint
     needs: post-merge-config
-    if: ${{ needs.post-merge-config.outputs.run_ci == 'true' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]' }}
+    if: ${{ needs.post-merge-config.outputs.run_ci == 'true' && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
+      actions: read
       contents: read
       pull-requests: read
     steps:
@@ -83,6 +89,21 @@ jobs:
         uses: ./agents-toolkit
       - name: Run the shared lint and format check
         run: bash "$AGENTS_REPO/skills/governed-gates/scripts/execute-plan.sh" --plan .repository-suite-plan.json --scope full --optional lint
+      - name: Resolve complexity push base
+        if: ${{ !cancelled() && steps.toolkit.outcome == 'success' && github.event_name == 'push' }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_EVENT_BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          rollout="$(git log -1 --first-parent --diff-filter=A --format=%H -- .complexity.json)"
+          test -n "$rollout"
+          rollout_base="$(git rev-parse "$rollout^1")"
+          since="$(TZ=UTC git show -s --date=format-local:%Y-%m-%d --format=%cd "$rollout")"
+          base="$(bash "$AGENTS_REPO/skills/complexity/action.sh" resolve-base --push \
+            --since "$since" --bootstrap-base "$rollout_base" \
+            --test-job Lint --test-step 'Run the shared complexity check')"
+          echo "COMPLEXITY_BASE_REV=$base" >> "$GITHUB_ENV"
       - name: Run the shared complexity check
         if: ${{ !cancelled() && steps.toolkit.outcome == 'success' }}
         env:
@@ -95,7 +116,7 @@ jobs:
   toolkit-e2e:
     name: Toolkit end to end
     needs: post-merge-config
-    if: ${{ needs.post-merge-config.outputs.run_ci == 'true' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]' }}
+    if: ${{ needs.post-merge-config.outputs.run_ci == 'true' && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     permissions:
@@ -185,7 +206,7 @@ jobs:
   toolkit-census:
     name: Toolkit census
     needs: [post-merge-config, test, lint, toolkit-e2e]
-    if: ${{ !cancelled() && needs.post-merge-config.outputs.run_ci == 'true' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]' }}
+    if: ${{ !cancelled() && needs.post-merge-config.outputs.run_ci == 'true' && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -210,3 +231,34 @@ jobs:
         env:
           CENSUS_TEST_AGENTS: ${{ github.workspace }}/.agents-census
         run: node --test agents-census/writer.test.mjs
+
+  release-v1:
+    name: Release v1
+    needs: [test, lint, toolkit-e2e, toolkit-census]
+    if: ${{ github.event_name == 'push' }}
+    concurrency:
+      group: release-v1
+      queue: max
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Move v1 to the tested commit
+        run: |
+          set -euo pipefail
+          current="$(git rev-parse 'refs/tags/v1^{commit}')"
+          if git merge-base --is-ancestor "$GITHUB_SHA" "$current"; then
+            echo "v1 already covers $GITHUB_SHA (at $current)."
+            exit 0
+          fi
+          if ! git merge-base --is-ancestor "$current" "$GITHUB_SHA"; then
+            echo "::error::v1 is at $current, which is not an ancestor of $GITHUB_SHA; v1 stays unchanged."
+            exit 1
+          fi
+          git tag -f v1 "$GITHUB_SHA"
+          git push --force origin refs/tags/v1
+          echo "Moved v1 from $current to $GITHUB_SHA."

@@ -15,7 +15,7 @@ Each action's `action.yml` owns its inputs and outputs; this guide owns how call
 | [`agents-toolkit`](#agents-toolkit) | Unpack the toolkit in a test job and provision its own Node without changing `PATH`. |
 | [`agents-census`](#agents-census) | Record every job of the run attempt and its result, so a skipped or failed job cannot pass silently. |
 
-`v1` tracks compatible releases, and each merge to `main` moves it; pin a full commit SHA to control updates.
+`v1` tracks compatible releases. Each push to `main` gets its own full test run. Release jobs update `v1` one at a time after their tests pass, and a run that finishes after a newer commit has released leaves the tag alone. Pin a full commit SHA to control updates.
 For maintenance and validation, see [AGENTS.md](AGENTS.md).
 
 ## Best-effort review policy
