@@ -113,5 +113,13 @@
   "companion": {
     "repository_id": "agents",
     "environment": "AGENTS_REPO"
+  },
+  "check_speed": {
+    "workloads": [
+      { "name": "documentation", "paths": ["README.md"] },
+      { "name": "review-action", "paths": ["review/detect-workflow-validation-skip.mjs"] },
+      { "name": "shared-library", "paths": ["lib/github-api.mjs"] }
+    ],
+    "budgets": []
   }
 }
