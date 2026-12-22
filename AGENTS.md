@@ -33,11 +33,12 @@ Changed validation selects units from the gate patterns in `.repository.json`; s
 Public CI runs the test unit commands without access to the private toolkit; plan units stay keyless.
 The `lint` and `complexity` units run their shared checks directly from the selected agents toolkit.
 Only the `lint`, `toolkit-e2e`, `toolkit-census`, and Notion CI status jobs hold the agents read key.
-The `lint` job, the toolkit jobs, and the Notion initialize job run only on same-repository pull requests; the Notion complete job runs from `main`.
+The `lint` job, the toolkit jobs, and the Notion initialize job run on same-repository pull requests, and all but the Notion job also run on pushes to `main`; the Notion complete job runs from `main`.
 After toolkit restore, the `lint` job runs the `lint` and `complexity` suite units independently. The job keeps the existing fork, Dependabot, and test-cadence restrictions.
 This repository is public, so no workflow here uploads agents content: anyone signed in to GitHub can download its artifacts.
 The shared repository command owns toolkit selection.
 The plan declares available units, filters selected units, and controls pass replay. The public test suites use the pinned Node without installing dependencies.
 
-Merging to `main` releases `v1`: [release.yml](.github/workflows/release.yml) moves the tag to the pushed commit and never moves it backward.
+Merging to `main` releases `v1`: the `release-v1` job in [test.yml](.github/workflows/test.yml) moves the tag to the pushed commit only after every other job passes, and never moves it backward.
+A failed run leaves `v1` on the last tested release; rerun it, or merge a fix.
 A breaking change needs a new major tag instead, so judge compatibility against the README during review.
