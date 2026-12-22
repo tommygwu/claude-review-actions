@@ -10,8 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}${{ github.event.pull_request.draft && format('-draft-{0}', github.run_id) || github.event.action == 'labeled' && github.event.label.name != 'run-ci-tests' && format('-label-{0}', github.run_id) || '' }}
-  # A cancelled push run could stop between the tests and the v1 move.
+  group: ${{ github.workflow }}-${{ github.event_name == 'push' && format('push-{0}', github.run_id) || github.event.pull_request.number }}${{ github.event.pull_request.draft && format('-draft-{0}', github.run_id) || github.event.action == 'labeled' && github.event.label.name != 'run-ci-tests' && format('-label-{0}', github.run_id) || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -237,6 +236,9 @@ jobs:
     name: Release v1
     needs: [test, lint, toolkit-e2e, toolkit-census]
     if: ${{ github.event_name == 'push' }}
+    concurrency:
+      group: release-v1
+      queue: max
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -249,13 +251,13 @@ jobs:
         run: |
           set -euo pipefail
           current="$(git rev-parse 'refs/tags/v1^{commit}')"
+          if git merge-base --is-ancestor "$GITHUB_SHA" "$current"; then
+            echo "v1 already covers $GITHUB_SHA (at $current)."
+            exit 0
+          fi
           if ! git merge-base --is-ancestor "$current" "$GITHUB_SHA"; then
             echo "::error::v1 is at $current, which is not an ancestor of $GITHUB_SHA; v1 stays unchanged."
             exit 1
-          fi
-          if [[ "$current" == "$GITHUB_SHA" ]]; then
-            echo "v1 is already at $GITHUB_SHA."
-            exit 0
           fi
           git tag -f v1 "$GITHUB_SHA"
           git push --force origin refs/tags/v1

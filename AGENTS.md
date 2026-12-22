@@ -39,6 +39,6 @@ This repository is public, so no workflow here uploads agents content: anyone si
 The shared repository command owns toolkit selection.
 The plan declares available units, filters selected units, and controls pass replay. The public test suites use the pinned Node without installing dependencies.
 
-Merging to `main` releases `v1`: the `release-v1` job in [test.yml](.github/workflows/test.yml) moves the tag to the pushed commit only after every other job passes, and never moves it backward.
-A failed run leaves `v1` on the last tested release; rerun it, or merge a fix.
+Each push to `main` runs the full [Test workflow](.github/workflows/test.yml) independently. Only the `release-v1` jobs queue together. A job advances the tag only after every other job passes and does nothing if the current release already covers that commit.
+A failed run does not move `v1`; rerun it, or merge a fix.
 A breaking change needs a new major tag instead, so judge compatibility against the README during review.
